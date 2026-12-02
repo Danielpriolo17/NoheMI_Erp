@@ -1,0 +1,3268 @@
+// =============================================================================
+// NoheMI — ERP + POS Ferretero · Modelo Entidad-Relación (PostgreSQL 16)
+// -----------------------------------------------------------------------------
+// Convenciones:
+//  · Tablas y columnas en snake_case (SQL crudo legible en locks/triggers).
+//  · Cantidades NUMERIC(18,4) en UNIDAD BASE; factores NUMERIC(18,6);
+//    costos/precios unitarios NUMERIC(18,6); totales monetarios NUMERIC(18,2).
+//  · Las invariantes que el ORM no expresa (CHECK, triggers append-only,
+//    periodo cerrado, SoD cruzada, cadena de hashes) viven en la migración
+//    SQL `*_invariantes` y NO deben replicarse en código de aplicación como
+//    única defensa.
+//  · Modelo de inventario:
+//      existencia_propia (Kardex, valorizada) = disponible + reservado
+//      fisico (lo que hay en estantería/patio) = disponible + reservado + custodia
+// =============================================================================
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["public", "audit"]
+}
+
+// =============================================================================
+// ENUMS
+// =============================================================================
+
+enum EstadoRegistro {
+  ACTIVO
+  INACTIVO
+
+  @@schema("public")
+}
+
+enum TipoBodega {
+  MOSTRADOR
+  ALMACEN
+  PATIO_GRANEL
+  CUARENTENA
+  CUSTODIA // área física separada (opcional); el saldo contable de custodia está en inventario_saldo.custodia
+  TRANSITO // virtual — RF-10
+  INVESTIGACION // virtual — faltantes de traslado RF-10
+
+  @@schema("public")
+}
+
+enum TipoTerminal {
+  POS
+  VENDEDOR
+  COLECTOR
+  MOVIL
+  PORTERIA
+
+  @@schema("public")
+}
+
+enum TipoPermiso {
+  ACCION
+  CAMPO
+
+  @@schema("public")
+}
+
+enum AlcancePermiso {
+  PROPIO
+  SUCURSAL
+  GLOBAL
+
+  @@schema("public")
+}
+
+enum EstadoUsuario {
+  ACTIVO
+  BLOQUEADO
+  INACTIVO
+
+  @@schema("public")
+}
+
+enum EstadoAprobacion {
+  EMITIDA
+  CONSUMIDA
+  EXPIRADA
+  RECHAZADA
+
+  @@schema("public")
+}
+
+enum TipoDocumento {
+  FACTURA_ELECTRONICA
+  TIRILLA_POS
+  FACTURA_CONTINGENCIA
+  NOTA_CREDITO
+  NOTA_DEBITO
+  REMISION
+  RECIBO_CAJA
+  ORDEN_COMPRA
+  RECEPCION
+  TRASLADO
+  AJUSTE
+  COTIZACION
+  PREVENTA
+  VALE_RETIRO
+  ORDEN_SALIDA
+  SANGRIA
+  COMPROBANTE_EGRESO
+  CONTEO
+
+  @@schema("public")
+}
+
+enum TipoImpuesto {
+  IVA
+  INC
+  RETEFUENTE
+  RETEIVA
+  RETEICA
+
+  @@schema("public")
+}
+
+enum EstadoProducto {
+  ACTIVO
+  INACTIVO
+  DESCONTINUADO
+
+  @@schema("public")
+}
+
+enum ClasificacionAbc {
+  A
+  B
+  C
+
+  @@schema("public")
+}
+
+enum TipoRelacionProducto {
+  SUSTITUTO
+  COMPLEMENTARIO
+
+  @@schema("public")
+}
+
+enum NaturalezaMovimiento {
+  ENTRADA
+  SALIDA
+
+  @@schema("public")
+}
+
+enum TipoMovimientoKardex {
+  ENTRADA_COMPRA
+  ENTRADA_TRASLADO
+  ENTRADA_DEVOLUCION_CLIENTE
+  ENTRADA_CANCELACION_CUSTODIA
+  ENTRADA_AJUSTE
+  ENTRADA_KIT_COMPONENTE_DEVUELTO
+  SALIDA_VENTA
+  SALIDA_TRASLADO
+  SALIDA_DEVOLUCION_PROVEEDOR
+  SALIDA_AJUSTE
+  SALIDA_MERMA_CORTE
+  SALIDA_AVERIA
+
+  @@schema("public")
+}
+
+enum TipoMovimientoCustodia {
+  INGRESO_FACTURA
+  RETIRO
+  CANCELACION
+
+  @@schema("public")
+}
+
+enum EstadoSerie {
+  EN_STOCK
+  VENDIDA
+  EN_CUSTODIA
+  ENTREGADA
+  DEVUELTA
+  EN_GARANTIA
+  DADA_DE_BAJA
+
+  @@schema("public")
+}
+
+enum TipoIdentificacion {
+  NIT
+  CC
+  CE
+  PASAPORTE
+  NIT_EXTRANJERO
+
+  @@schema("public")
+}
+
+enum SegmentoCliente {
+  MOSTRADOR
+  MAYORISTA
+  CONTRATISTA
+  INSTITUCIONAL
+
+  @@schema("public")
+}
+
+enum EstadoOrdenCompra {
+  BORRADOR
+  APROBADA
+  RECIBIDA_PARCIAL
+  RECIBIDA
+  CERRADA
+  ANULADA
+
+  @@schema("public")
+}
+
+enum EstadoRecepcion {
+  EN_CONTEO
+  PENDIENTE_APROBACION
+  APROBADA
+  RECHAZADA
+
+  @@schema("public")
+}
+
+enum TipoDiscrepancia {
+  FALTANTE
+  SOBRANTE
+  AVERIA
+
+  @@schema("public")
+}
+
+enum EstadoTraslado {
+  EN_TRANSITO
+  RECIBIDO
+  RECIBIDO_CON_DIFERENCIA
+  ANULADO
+
+  @@schema("public")
+}
+
+enum EstadoConteo {
+  PROGRAMADO
+  EN_CONTEO
+  EN_RECONTEO
+  PENDIENTE_APROBACION
+  APROBADO
+  ANULADO
+
+  @@schema("public")
+}
+
+enum MotivoAjuste {
+  MERMA
+  ROTURA
+  ROBO
+  ERROR_DIGITACION
+  MERMA_CORTE
+  STOCK_FANTASMA
+  CONTEO_CICLICO
+  CONCILIACION_CONTINGENCIA
+
+  @@schema("public")
+}
+
+enum EstadoAprobable {
+  PENDIENTE
+  APROBADO
+  RECHAZADO
+  ANULADO
+
+  @@schema("public")
+}
+
+enum EstadoCotizacion {
+  BORRADOR
+  EMITIDA
+  CONVERTIDA_PARCIAL
+  CONVERTIDA
+  VENCIDA
+  ANULADA
+
+  @@schema("public")
+}
+
+enum EstadoPreventa {
+  ABIERTA
+  COBRADA
+  ANULADA
+  VENCIDA
+
+  @@schema("public")
+}
+
+enum TipoFactura {
+  ELECTRONICA
+  POS
+  CONTINGENCIA
+
+  @@schema("public")
+}
+
+enum EstadoFactura {
+  EMITIDA
+  ANULADA
+
+  @@schema("public")
+}
+
+enum EstadoFiscal {
+  NO_APLICA
+  PENDIENTE
+  TRANSMITIDA
+  ACEPTADA
+  RECHAZADA
+
+  @@schema("public")
+}
+
+enum ModalidadEntrega {
+  INMEDIATA
+  DOMICILIO
+  PARCIAL
+
+  @@schema("public")
+}
+
+enum TipoNotaCredito {
+  DEVOLUCION
+  ANULACION
+  CANCELACION_CUSTODIA
+  DESCUENTO
+  FALTANTE_STOCK
+
+  @@schema("public")
+}
+
+enum DestinoSaldoNc {
+  ABONO_CARTERA
+  SALDO_FAVOR
+  REEMBOLSO
+
+  @@schema("public")
+}
+
+enum DestinoInventarioDevolucion {
+  VENDIBLE
+  AVERIAS
+  NO_APLICA
+
+  @@schema("public")
+}
+
+enum EstadoNotaCredito {
+  SOLICITADA
+  INSPECCIONADA
+  APROBADA
+  EMITIDA
+  RECHAZADA
+
+  @@schema("public")
+}
+
+enum EstadoAlistamiento {
+  PENDIENTE
+  EN_ALISTAMIENTO
+  ALISTADA
+  CON_FALTANTE
+  ANULADA
+
+  @@schema("public")
+}
+
+enum TipoOrdenSalida {
+  RETIRO_INMEDIATO
+  DOMICILIO
+  RETIRO_PARCIAL
+
+  @@schema("public")
+}
+
+enum EstadoOrdenSalida {
+  PENDIENTE_ALISTAMIENTO
+  EN_ALISTAMIENTO
+  CARGADO
+  EN_RUTA
+  ENTREGADO
+  ENTREGA_PARCIAL
+  RECHAZADO
+  ANULADO
+
+  @@schema("public")
+}
+
+enum EstadoRuta {
+  PLANEADA
+  EN_CARGUE
+  EN_RUTA
+  FINALIZADA
+  ANULADA
+
+  @@schema("public")
+}
+
+enum TipoVehiculo {
+  PROPIO
+  TERCERO
+
+  @@schema("public")
+}
+
+enum EstadoTurnoCaja {
+  ABIERTO
+  EN_ARQUEO
+  CERRADO
+
+  @@schema("public")
+}
+
+enum MedioPago {
+  EFECTIVO
+  TARJETA_DEBITO
+  TARJETA_CREDITO
+  TRANSFERENCIA
+  CHEQUE
+  CREDITO_INTERNO
+  SALDO_FAVOR
+
+  @@schema("public")
+}
+
+enum EstadoConfirmacionPago {
+  NO_REQUIERE
+  PENDIENTE
+  CONFIRMADO
+  RECHAZADO
+
+  @@schema("public")
+}
+
+enum DestinoSangria {
+  BOVEDA
+  CONSIGNACION
+  CAJA_MENOR
+
+  @@schema("public")
+}
+
+enum TipoEventoCajon {
+  APERTURA_EN_TRANSACCION
+  APERTURA_MANUAL
+
+  @@schema("public")
+}
+
+enum TipoReciboCaja {
+  ABONO_CARTERA
+  ANTICIPO
+
+  @@schema("public")
+}
+
+enum OrigenSaldoFavor {
+  NOTA_CREDITO
+  ANTICIPO
+  SOBRANTE_PAGO
+
+  @@schema("public")
+}
+
+enum EstadoCartera {
+  VIGENTE
+  VENCIDA
+  PAGADA
+  ANULADA
+
+  @@schema("public")
+}
+
+enum EstadoCxp {
+  PENDIENTE
+  PROGRAMADA
+  PAGADA_PARCIAL
+  PAGADA
+  ANULADA
+
+  @@schema("public")
+}
+
+enum EstadoPagoProveedor {
+  PROGRAMADO
+  APROBADO
+  PAGADO
+  ANULADO
+
+  @@schema("public")
+}
+
+enum TipoGasto {
+  FIJO
+  VARIABLE
+
+  @@schema("public")
+}
+
+enum OrigenGasto {
+  CAJA_MENOR
+  BANCO
+
+  @@schema("public")
+}
+
+enum TipoContrato {
+  INDEFINIDO
+  FIJO
+  OBRA_LABOR
+  APRENDIZAJE
+  PRESTACION_SERVICIOS
+
+  @@schema("public")
+}
+
+enum TipoMarcacion {
+  ENTRADA
+  SALIDA
+
+  @@schema("public")
+}
+
+enum MetodoMarcacion {
+  BIOMETRICO
+  TARJETA
+  PIN
+
+  @@schema("public")
+}
+
+enum TipoNovedad {
+  PERMISO
+  VACACIONES
+  INCAPACIDAD
+  LICENCIA
+  SUSPENSION
+
+  @@schema("public")
+}
+
+enum TipoReglaComision {
+  PORCENTAJE_FIJO
+  ESCALONADO_META
+  POR_MARGEN
+  POR_LINEA
+
+  @@schema("public")
+}
+
+enum BaseComision {
+  FACTURADO
+  RECAUDADO
+
+  @@schema("public")
+}
+
+enum EstadoPeriodo {
+  ABIERTO
+  EN_CIERRE
+  CERRADO
+
+  @@schema("public")
+}
+
+enum TipoConceptoNomina {
+  DEVENGADO
+  DEDUCCION
+  PROVISION
+
+  @@schema("public")
+}
+
+enum SeveridadAlerta {
+  BAJA
+  MEDIA
+  ALTA
+  CRITICA
+
+  @@schema("public")
+}
+
+enum EstadoAlerta {
+  ABIERTA
+  EN_REVISION
+  DESCARTADA
+  CONFIRMADA
+
+  @@schema("public")
+}
+
+enum EstadoSync {
+  RECIBIDA
+  PROCESADA
+  PROCESADA_CON_CONFLICTO
+  RECHAZADA
+
+  @@schema("public")
+}
+
+// =============================================================================
+// MÓDULO 1 · CONFIGURACIÓN, SEGURIDAD Y PARÁMETROS  (RF-01 .. RF-04)
+// =============================================================================
+
+model Empresa {
+  id                  String             @id @default(uuid(7)) @db.Uuid
+  tipo_identificacion TipoIdentificacion @default(NIT)
+  nit                 String             @unique @db.VarChar(20)
+  dv                  String?            @db.VarChar(1)
+  razon_social        String             @db.VarChar(200)
+  nombre_comercial    String?            @db.VarChar(200)
+  regimen             String             @db.VarChar(60)
+  direccion           String?            @db.VarChar(250)
+  telefono            String?            @db.VarChar(40)
+  email               String?            @db.VarChar(150)
+  creado_en           DateTime           @default(now()) @db.Timestamptz(3)
+  actualizado_en      DateTime           @updatedAt @db.Timestamptz(3)
+
+  @@map("empresa")
+  @@schema("public")
+}
+
+model Sucursal {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  codigo         String         @unique @db.VarChar(20)
+  nombre         String         @db.VarChar(120)
+  direccion      String?        @db.VarChar(250)
+  ciudad         String?        @db.VarChar(80)
+  telefono       String?        @db.VarChar(40)
+  estado         EstadoRegistro @default(ACTIVO)
+  creado_en      DateTime       @default(now()) @db.Timestamptz(3)
+  actualizado_en DateTime       @updatedAt @db.Timestamptz(3)
+
+  // — relaciones inversas —
+  alerta_antifraudes AlertaAntifraude[]
+  bodegas            Bodega[]
+  caja_menors        CajaMenor[]
+  centro_costos      CentroCosto[]
+  consecutivos       Consecutivo[]
+  cotizacions        Cotizacion[]
+  empleados          Empleado[]
+  facturas           Factura[]
+  orden_compras      OrdenCompra[]
+  presupuesto_ventas PresupuestoVenta[]
+  terminals          Terminal[]
+  turno_cajas        TurnoCaja[]
+  usuario_sucursals  UsuarioSucursal[]
+  zonas              Zona[]
+
+  @@map("sucursal")
+  @@schema("public")
+}
+
+model Bodega {
+  id                  String         @id @default(uuid(7)) @db.Uuid
+  sucursal_id         String         @db.Uuid
+  codigo              String         @unique @db.VarChar(20)
+  nombre              String         @db.VarChar(120)
+  tipo                TipoBodega
+  es_virtual          Boolean        @default(false)
+  permite_facturacion Boolean        @default(false)
+  permite_despacho    Boolean        @default(false)
+  permite_recepcion   Boolean        @default(false)
+  estado              EstadoRegistro @default(ACTIVO)
+  creado_en           DateTime       @default(now()) @db.Timestamptz(3)
+  actualizado_en      DateTime       @updatedAt @db.Timestamptz(3)
+
+  sucursal Sucursal @relation(fields: [sucursal_id], references: [id])
+
+  // — relaciones inversas —
+  ajuste_inventarios  AjusteInventario[]
+  conteo_ciclicos     ConteoCiclico[]
+  cotizacion_lineas   CotizacionLinea[]
+  custodia_saldos     CustodiaSaldo[]
+  factura_lineas      FacturaLinea[]
+  inventario_saldos   InventarioSaldo[]
+  kardex_movimientos  KardexMovimiento[]
+  orden_alistamientos OrdenAlistamiento[]
+  orden_compras       OrdenCompra[]
+  preventa_lineas     PreventaLinea[]
+  recepcions          Recepcion[]
+  series              Serie[]
+  terminals           Terminal[]
+  traslado_destino    Traslado[]          @relation("TrasladoDestino")
+  traslado_origen     Traslado[]          @relation("TrasladoOrigen")
+  traslado_transito   Traslado[]          @relation("TrasladoTransito")
+  ubicacions          Ubicacion[]
+
+  @@index([sucursal_id])
+  @@map("bodega")
+  @@schema("public")
+}
+
+/// Georreferenciación interna: zona › pasillo › estantería › nivel (RF-02)
+model Ubicacion {
+  id         String         @id @default(uuid(7)) @db.Uuid
+  bodega_id  String         @db.Uuid
+  codigo     String         @db.VarChar(40) /// ej. "Z1-P03-E05-N2" (impreso en etiqueta)
+  zona       String         @db.VarChar(20)
+  pasillo    String?        @db.VarChar(20)
+  estanteria String?        @db.VarChar(20)
+  nivel      String?        @db.VarChar(20)
+  estado     EstadoRegistro @default(ACTIVO)
+  creado_en  DateTime       @default(now()) @db.Timestamptz(3)
+
+  bodega Bodega @relation(fields: [bodega_id], references: [id])
+
+  // — relaciones inversas —
+  conteo_lineas             ConteoLinea[]
+  orden_alistamiento_lineas OrdenAlistamientoLinea[]
+  producto_ubicacions       ProductoUbicacion[]
+  recepcion_lineas          RecepcionLinea[]
+
+  @@unique([bodega_id, codigo])
+  @@map("ubicacion")
+  @@schema("public")
+}
+
+model Usuario {
+  id                   String        @id @default(uuid(7)) @db.Uuid
+  username             String        @unique @db.VarChar(60)
+  nombre_completo      String        @db.VarChar(150)
+  email                String?       @unique @db.VarChar(150)
+  password_hash        String        @db.VarChar(255) /// Argon2id (PHC string)
+  pin_hash             String?       @db.VarChar(255) /// Argon2id — PIN estático de respaldo
+  totp_secret_enc      Bytes? /// AES-256-GCM (cifrado de sobre) — PIN dinámico de supervisor
+  es_supervisor        Boolean       @default(false)
+  estado               EstadoUsuario @default(ACTIVO)
+  intentos_fallidos    Int           @default(0)
+  intentos_pin         Int           @default(0)
+  bloqueado_hasta      DateTime?     @db.Timestamptz(3)
+  debe_cambiar_clave   Boolean       @default(true)
+  password_cambiado_en DateTime?     @db.Timestamptz(3)
+  ultimo_acceso_en     DateTime?     @db.Timestamptz(3)
+  creado_en            DateTime      @default(now()) @db.Timestamptz(3)
+  actualizado_en       DateTime      @updatedAt @db.Timestamptz(3)
+
+  // — relaciones inversas —
+  acta_discrepancias     ActaDiscrepancia[]
+  ajuste_aprobador       AjusteInventario[]     @relation("AjusteAprobador")
+  ajuste_solicitante     AjusteInventario[]     @relation("AjusteSolicitante")
+  alerta_revisor         AlertaAntifraude[]     @relation("AlertaRevisor")
+  alerta_sujeto          AlertaAntifraude[]     @relation("AlertaSujeto")
+  aprobacion_aprobador   AprobacionSupervisor[] @relation("AprobacionAprobador")
+  aprobacion_solicitante AprobacionSupervisor[] @relation("AprobacionSolicitante")
+  arqueo_cajas           ArqueoCaja[]
+  caja_menors            CajaMenor[]
+  clientes               Cliente[]
+  conteo_aprobador       ConteoCiclico[]        @relation("ConteoAprobador")
+  conteo_creador         ConteoCiclico[]        @relation("ConteoCreador")
+  conteo_primero         ConteoLinea[]          @relation("ConteoPrimero")
+  conteo_segundo         ConteoLinea[]          @relation("ConteoSegundo")
+  cotizacions            Cotizacion[]
+  cuenta_investigacions  CuentaInvestigacion[]
+  empleado               Empleado?
+  evento_cajons          EventoCajon[]
+  evento_carritos        EventoCarrito[]
+  exportacion_contables  ExportacionContable[]
+  factura_cajero         Factura[]              @relation("FacturaCajero")
+  factura_vendedor       Factura[]              @relation("FacturaVendedor")
+  gastos                 Gasto[]
+  gestion_cobros         GestionCobro[]
+  kardex_movimientos     KardexMovimiento[]
+  liquidacion_fletes     LiquidacionFlete[]
+  movimiento_custodias   MovimientoCustodia[]
+  nc_aprobador           NotaCredito[]          @relation("NcAprobador")
+  nc_inspector           NotaCredito[]          @relation("NcInspector")
+  nc_solicitante         NotaCredito[]          @relation("NcSolicitante")
+  novedads               Novedad[]
+  oc_aprobador           OrdenCompra[]          @relation("OcAprobador")
+  oc_creador             OrdenCompra[]          @relation("OcCreador")
+  orden_alistamientos    OrdenAlistamiento[]
+  orden_salidas          OrdenSalida[]
+  pago_prov_aprobador    PagoProveedor[]        @relation("PagoProvAprobador")
+  pago_prov_creador      PagoProveedor[]        @relation("PagoProvCreador")
+  pagos                  Pago[]
+  periodo_contables      PeriodoContable[]
+  periodo_nominas        PeriodoNomina[]
+  prestamos              Prestamo[]
+  preventas              Preventa[]
+  proveedor_creador      Proveedor[]            @relation("ProveedorCreador")
+  prueba_entregas        PruebaEntrega[]
+  recepcion_aprobador    Recepcion[]            @relation("RecepcionAprobador")
+  recepcion_receptor     Recepcion[]            @relation("RecepcionReceptor")
+  recibo_cajas           ReciboCaja[]
+  reposicion_caja_menors ReposicionCajaMenor[]
+  ruta_conductor         Ruta[]                 @relation("RutaConductor")
+  ruta_creador           Ruta[]                 @relation("RutaCreador")
+  sangria_entrega        Sangria[]              @relation("SangriaEntrega")
+  sangria_recibe         Sangria[]              @relation("SangriaRecibe")
+  tercero_creador        Tercero[]              @relation("TerceroCreador")
+  traslado_despachador   Traslado[]             @relation("TrasladoDespachador")
+  traslado_receptor      Traslado[]             @relation("TrasladoReceptor")
+  traslado_responsable   Traslado[]             @relation("TrasladoResponsable")
+  turno_base_entrega     TurnoCaja[]            @relation("TurnoBaseEntrega")
+  turno_cajero           TurnoCaja[]            @relation("TurnoCajero")
+  usuario_rol_asignador  UsuarioRol[]           @relation("UsuarioRolAsignador")
+  usuario_rol_usuario    UsuarioRol[]           @relation("UsuarioRolUsuario")
+  usuario_sucursals      UsuarioSucursal[]
+  vale_retiros           ValeRetiro[]
+
+  @@map("usuario")
+  @@schema("public")
+}
+
+model Rol {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  codigo         String         @unique @db.VarChar(40) /// CAJERO, VENDEDOR, BODEGUERO, DESPACHADOR, CONTADOR, ADMIN, PORTERO, CONDUCTOR, AUDITOR
+  nombre         String         @db.VarChar(80)
+  descripcion    String?        @db.VarChar(250)
+  es_sistema     Boolean        @default(false)
+  estado         EstadoRegistro @default(ACTIVO)
+  creado_en      DateTime       @default(now()) @db.Timestamptz(3)
+  actualizado_en DateTime       @updatedAt @db.Timestamptz(3)
+
+  // — relaciones inversas —
+  horario_accesos HorarioAcceso[]
+  rol_permisos    RolPermiso[]
+  usuario_rols    UsuarioRol[]
+
+  @@map("rol")
+  @@schema("public")
+}
+
+/// Permiso granular `recurso:accion` (ACCION) o capacidad de campo `campo:ver_costos` (CAMPO)
+model Permiso {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  codigo      String      @unique @db.VarChar(80)
+  tipo        TipoPermiso
+  modulo      String      @db.VarChar(40)
+  descripcion String      @db.VarChar(250)
+
+  // — relaciones inversas —
+  conflicto_a  ConflictoSod[] @relation("ConflictoA")
+  conflicto_b  ConflictoSod[] @relation("ConflictoB")
+  rol_permisos RolPermiso[]
+
+  @@map("permiso")
+  @@schema("public")
+}
+
+model RolPermiso {
+  rol_id     String         @db.Uuid
+  permiso_id String         @db.Uuid
+  alcance    AlcancePermiso @default(GLOBAL)
+
+  rol     Rol     @relation(fields: [rol_id], references: [id], onDelete: Cascade)
+  permiso Permiso @relation(fields: [permiso_id], references: [id])
+
+  @@id([rol_id, permiso_id])
+  @@map("rol_permiso")
+  @@schema("public")
+}
+
+model UsuarioRol {
+  usuario_id      String   @db.Uuid
+  rol_id          String   @db.Uuid
+  asignado_en     DateTime @default(now()) @db.Timestamptz(3)
+  asignado_por_id String?  @db.Uuid
+
+  usuario      Usuario  @relation("UsuarioRolUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+  rol          Rol      @relation(fields: [rol_id], references: [id])
+  asignado_por Usuario? @relation("UsuarioRolAsignador", fields: [asignado_por_id], references: [id])
+
+  @@id([usuario_id, rol_id])
+  @@map("usuario_rol")
+  @@schema("public")
+}
+
+model UsuarioSucursal {
+  usuario_id  String @db.Uuid
+  sucursal_id String @db.Uuid
+
+  usuario  Usuario  @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  sucursal Sucursal @relation(fields: [sucursal_id], references: [id])
+
+  @@id([usuario_id, sucursal_id])
+  @@map("usuario_sucursal")
+  @@schema("public")
+}
+
+/// Segregación estática: pares de permisos que no pueden coexistir en un mismo usuario.
+model ConflictoSod {
+  id           String @id @default(uuid(7)) @db.Uuid
+  permiso_a_id String @db.Uuid
+  permiso_b_id String @db.Uuid
+  descripcion  String @db.VarChar(250)
+
+  permiso_a Permiso @relation("ConflictoA", fields: [permiso_a_id], references: [id])
+  permiso_b Permiso @relation("ConflictoB", fields: [permiso_b_id], references: [id])
+
+  @@unique([permiso_a_id, permiso_b_id])
+  @@map("conflicto_sod")
+  @@schema("public")
+}
+
+/// Ventanas horarias de acceso por rol (RF-01: sesiones restringidas por horario)
+model HorarioAcceso {
+  id          String @id @default(uuid(7)) @db.Uuid
+  rol_id      String @db.Uuid
+  dia_semana  Int    @db.SmallInt /// 0=domingo … 6=sábado
+  hora_inicio String @db.VarChar(5) /// "06:30"
+  hora_fin    String @db.VarChar(5)
+
+  rol Rol @relation(fields: [rol_id], references: [id], onDelete: Cascade)
+
+  @@unique([rol_id, dia_semana])
+  @@map("horario_acceso")
+  @@schema("public")
+}
+
+model Terminal {
+  id                        String         @id @default(uuid(7)) @db.Uuid
+  codigo                    String         @unique @db.VarChar(30)
+  nombre                    String         @db.VarChar(80)
+  tipo                      TipoTerminal
+  sucursal_id               String         @db.Uuid
+  bodega_descarga_id        String?        @db.Uuid
+  tope_efectivo             Decimal?       @db.Decimal(18, 2) /// alerta de sangría RF-19
+  clave_publica_dispositivo String? /// JWK pública (ECDSA P-256) — binding terminal/sesión
+  config_perifericos        Json           @default("{}") /// impresoras, báscula, cajón
+  inactividad_minutos       Int            @default(5) @db.SmallInt
+  estado                    EstadoRegistro @default(ACTIVO)
+  creado_en                 DateTime       @default(now()) @db.Timestamptz(3)
+  actualizado_en            DateTime       @updatedAt @db.Timestamptz(3)
+
+  sucursal        Sucursal @relation(fields: [sucursal_id], references: [id])
+  bodega_descarga Bodega?  @relation(fields: [bodega_descarga_id], references: [id])
+
+  // — relaciones inversas —
+  aprobacion_supervisors AprobacionSupervisor[]
+  consecutivos           Consecutivo[]
+  evento_cajons          EventoCajon[]
+  evento_carritos        EventoCarrito[]
+  facturas               Factura[]
+  kardex_movimientos     KardexMovimiento[]
+  marcacions             Marcacion[]
+  preventas              Preventa[]
+  sync_transaccions      SyncTransaccion[]
+  turno_cajas            TurnoCaja[]
+
+  @@map("terminal")
+  @@schema("public")
+}
+
+/// Aprobación emergente "en caliente" por PIN de supervisor (RF-01). Un solo uso, atada a acción y payload.
+model AprobacionSupervisor {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  codigo_accion  String           @db.VarChar(80) /// ej. "factura:anular", "venta:descuento_extra"
+  recurso_tipo   String?          @db.VarChar(60)
+  recurso_id     String?          @db.VarChar(60)
+  contexto_hash  String           @db.VarChar(64) /// sha256 del payload aprobado
+  motivo         String?          @db.VarChar(250)
+  solicitante_id String           @db.Uuid
+  aprobador_id   String           @db.Uuid
+  terminal_id    String?          @db.Uuid
+  estado         EstadoAprobacion @default(EMITIDA)
+  emitida_en     DateTime         @default(now()) @db.Timestamptz(3)
+  expira_en      DateTime         @db.Timestamptz(3)
+  consumida_en   DateTime?        @db.Timestamptz(3)
+
+  solicitante Usuario   @relation("AprobacionSolicitante", fields: [solicitante_id], references: [id])
+  aprobador   Usuario   @relation("AprobacionAprobador", fields: [aprobador_id], references: [id])
+  terminal    Terminal? @relation(fields: [terminal_id], references: [id])
+
+  // — relaciones inversas —
+  factura      Factura?
+  nota_credito NotaCredito?
+
+  @@index([solicitante_id, emitida_en])
+  @@index([aprobador_id, emitida_en])
+  @@map("aprobacion_supervisor")
+  @@schema("public")
+}
+
+model ResolucionFiscal {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  tipo_documento    TipoDocumento
+  numero_resolucion String         @db.VarChar(40)
+  prefijo           String         @db.VarChar(10)
+  numero_desde      BigInt
+  numero_hasta      BigInt
+  vigente_desde     DateTime       @db.Date
+  vigente_hasta     DateTime       @db.Date
+  es_contingencia   Boolean        @default(false)
+  clave_tecnica_enc Bytes? /// AES-256-GCM
+  estado            EstadoRegistro @default(ACTIVO)
+  creado_en         DateTime       @default(now()) @db.Timestamptz(3)
+
+  // — relaciones inversas —
+  consecutivos Consecutivo[]
+
+  @@unique([prefijo, numero_desde])
+  @@map("resolucion_fiscal")
+  @@schema("public")
+}
+
+/// Consecutivo estricto sin saltos (RF-03). Se incrementa con SELECT … FOR UPDATE dentro
+/// de la misma transacción que inserta el documento. Sub-rango por terminal para contingencia.
+model Consecutivo {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  tipo_documento    TipoDocumento
+  prefijo           String         @db.VarChar(10)
+  resolucion_id     String?        @db.Uuid
+  sucursal_id       String?        @db.Uuid
+  terminal_id       String?        @db.Uuid
+  rango_desde       BigInt
+  rango_hasta       BigInt
+  siguiente         BigInt
+  estado            EstadoRegistro @default(ACTIVO)
+  alerta_85_emitida Boolean        @default(false)
+  creado_en         DateTime       @default(now()) @db.Timestamptz(3)
+  actualizado_en    DateTime       @updatedAt @db.Timestamptz(3)
+
+  resolucion ResolucionFiscal? @relation(fields: [resolucion_id], references: [id])
+  sucursal   Sucursal?         @relation(fields: [sucursal_id], references: [id])
+  terminal   Terminal?         @relation(fields: [terminal_id], references: [id])
+
+  // — relaciones inversas —
+  facturas      Factura[]
+  nota_creditos NotaCredito[]
+
+  @@unique([prefijo, rango_desde])
+  @@index([tipo_documento, terminal_id])
+  @@map("consecutivo")
+  @@schema("public")
+}
+
+model Impuesto {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  codigo      String         @unique @db.VarChar(20)
+  nombre      String         @db.VarChar(80)
+  tipo        TipoImpuesto
+  tarifa_pct  Decimal        @db.Decimal(7, 4)
+  base_minima Decimal        @default(0) @db.Decimal(18, 2)
+  estado      EstadoRegistro @default(ACTIVO)
+
+  // — relaciones inversas —
+  factura_lineas      FacturaLinea[]
+  orden_compra_lineas OrdenCompraLinea[]
+  productos           Producto[]
+
+  @@map("impuesto")
+  @@schema("public")
+}
+
+/// RF-04: cada apertura del cajón monedero (anómala = fuera de transacción)
+model EventoCajon {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  terminal_id String          @db.Uuid
+  usuario_id  String          @db.Uuid
+  turno_id    String?         @db.Uuid
+  tipo        TipoEventoCajon
+  documento   String?         @db.VarChar(40)
+  motivo      String?         @db.VarChar(250)
+  ocurrido_en DateTime        @default(now()) @db.Timestamptz(3)
+
+  terminal Terminal   @relation(fields: [terminal_id], references: [id])
+  usuario  Usuario    @relation(fields: [usuario_id], references: [id])
+  turno    TurnoCaja? @relation(fields: [turno_id], references: [id])
+
+  @@index([terminal_id, ocurrido_en])
+  @@map("evento_cajon")
+  @@schema("public")
+}
+
+model ParametroSistema {
+  clave          String   @id @db.VarChar(80)
+  valor          Json
+  descripcion    String?  @db.VarChar(250)
+  actualizado_en DateTime @updatedAt @db.Timestamptz(3)
+
+  @@map("parametro_sistema")
+  @@schema("public")
+}
+
+// =============================================================================
+// MÓDULO 2 · INVENTARIO Y COMPRAS  (RF-05 .. RF-11)
+// =============================================================================
+
+model Marca {
+  id     String         @id @default(uuid(7)) @db.Uuid
+  nombre String         @unique @db.VarChar(80)
+  estado EstadoRegistro @default(ACTIVO)
+
+  // — relaciones inversas —
+  productos Producto[]
+
+  @@map("marca")
+  @@schema("public")
+}
+
+model Categoria {
+  id                    String         @id @default(uuid(7)) @db.Uuid
+  codigo                String         @unique @db.VarChar(20)
+  nombre                String         @db.VarChar(120)
+  padre_id              String?        @db.Uuid
+  tope_merma_pct        Decimal        @default(0) @db.Decimal(5, 2) /// CB-05: 0 = no permite merma de corte
+  margen_minimo_pct     Decimal        @default(0) @db.Decimal(5, 2) /// RF-12
+  tolerancia_conteo_pct Decimal        @default(0) @db.Decimal(5, 2) /// RF-11: dispara reconteo
+  estado                EstadoRegistro @default(ACTIVO)
+
+  padre Categoria? @relation("CategoriaPadre", fields: [padre_id], references: [id])
+
+  // — relaciones inversas —
+  escala_descuentos  EscalaDescuento[]
+  presupuesto_ventas PresupuestoVenta[]
+  productos          Producto[]
+  subcategorias      Categoria[]        @relation("CategoriaPadre")
+
+  @@map("categoria")
+  @@schema("public")
+}
+
+model UnidadMedida {
+  id        String @id @default(uuid(7)) @db.Uuid
+  codigo    String @unique @db.VarChar(10) /// UND, M, CM, KG, G, L, ML, GAL, M3, TON, ROLLO, CAJA, BULTO…
+  nombre    String @db.VarChar(40)
+  decimales Int    @default(0) @db.SmallInt /// decimales permitidos al capturar
+
+  // — relaciones inversas —
+  producto_unidads ProductoUnidad[]
+  productos        Producto[]
+
+  @@map("unidad_medida")
+  @@schema("public")
+}
+
+model Producto {
+  id                    String            @id @default(uuid(7)) @db.Uuid
+  sku                   String            @unique @db.VarChar(40)
+  nombre                String            @db.VarChar(200)
+  descripcion           String?
+  referencia_fabricante String?           @db.VarChar(80)
+  marca_id              String?           @db.Uuid
+  categoria_id          String            @db.Uuid
+  unidad_base_id        String            @db.Uuid
+  impuesto_id           String?           @db.Uuid
+  atributos             Json              @default("{}") /// calibre, diámetro, amperaje… (GIN jsonb_path_ops)
+  controla_serie        Boolean           @default(false)
+  garantia_dias         Int               @default(0)
+  es_kit                Boolean           @default(false)
+  peso_kg_base          Decimal           @default(0) @db.Decimal(18, 6) /// por unidad base (RF-16 capacidad camión)
+  volumen_m3_base       Decimal           @default(0) @db.Decimal(18, 6)
+  cpp                   Decimal           @default(0) @db.Decimal(18, 6) /// Costo Promedio Ponderado por unidad base (empresa)
+  costo_ultimo          Decimal           @default(0) @db.Decimal(18, 6)
+  clasificacion_abc     ClasificacionAbc?
+  texto_busqueda        String            @default("") /// normalizado por trigger (lower+unaccent) — índice trigram
+  estado                EstadoProducto    @default(ACTIVO)
+  version               Int               @default(1) /// bloqueo optimista
+  creado_en             DateTime          @default(now()) @db.Timestamptz(3)
+  actualizado_en        DateTime          @updatedAt @db.Timestamptz(3)
+
+  marca       Marca?       @relation(fields: [marca_id], references: [id])
+  categoria   Categoria    @relation(fields: [categoria_id], references: [id])
+  unidad_base UnidadMedida @relation(fields: [unidad_base_id], references: [id])
+  impuesto    Impuesto?    @relation(fields: [impuesto_id], references: [id])
+
+  // — relaciones inversas —
+  acta_discrepancias        ActaDiscrepancia[]
+  ajuste_lineas             AjusteLinea[]
+  codigo_barrass            CodigoBarras[]
+  conteo_lineas             ConteoLinea[]
+  cotizacion_lineas         CotizacionLinea[]
+  cuenta_investigacions     CuentaInvestigacion[]
+  custodia_saldos           CustodiaSaldo[]
+  escala_descuentos         EscalaDescuento[]
+  evento_carritos           EventoCarrito[]
+  factura_lineas            FacturaLinea[]
+  inventario_saldos         InventarioSaldo[]
+  kardex_movimientos        KardexMovimiento[]
+  kit_hijo                  KitComponente[]          @relation("KitHijo")
+  kit_padre                 KitComponente[]          @relation("KitPadre")
+  merma_mensuals            MermaMensual[]
+  orden_alistamiento_lineas OrdenAlistamientoLinea[]
+  orden_compra_lineas       OrdenCompraLinea[]
+  preventa_lineas           PreventaLinea[]
+  producto_ubicacions       ProductoUbicacion[]
+  producto_unidads          ProductoUnidad[]
+  proveedor_productos       ProveedorProducto[]
+  recepcion_lineas          RecepcionLinea[]
+  relacion_destino          ProductoRelacion[]       @relation("RelacionDestino")
+  relacion_origen           ProductoRelacion[]       @relation("RelacionOrigen")
+  series                    Serie[]
+  traslado_lineas           TrasladoLinea[]
+
+  @@index([texto_busqueda(ops: raw("gin_trgm_ops"))], type: Gin, map: "producto_texto_busqueda_trgm_idx")
+  @@index([atributos(ops: JsonbPathOps)], type: Gin, map: "producto_atributos_gin_idx")
+  @@index([categoria_id])
+  @@index([marca_id])
+  @@map("producto")
+  @@schema("public")
+}
+
+/// Unidades de compra/venta habilitadas con su factor exacto a unidad base (RF-06)
+model ProductoUnidad {
+  id                      String         @id @default(uuid(7)) @db.Uuid
+  producto_id             String         @db.Uuid
+  unidad_id               String         @db.Uuid
+  factor_a_base           Decimal        @db.Decimal(18, 6) /// 1 ROLLO = 100 M ⇒ 100
+  es_compra               Boolean        @default(false)
+  es_venta                Boolean        @default(true)
+  es_predeterminada_venta Boolean        @default(false)
+  estado                  EstadoRegistro @default(ACTIVO)
+
+  producto Producto     @relation(fields: [producto_id], references: [id], onDelete: Cascade)
+  unidad   UnidadMedida @relation(fields: [unidad_id], references: [id])
+
+  // — relaciones inversas —
+  codigo_barrass      CodigoBarras[]
+  cotizacion_lineas   CotizacionLinea[]
+  factura_lineas      FacturaLinea[]
+  lista_precio_items  ListaPrecioItem[]
+  orden_compra_lineas OrdenCompraLinea[]
+  preventa_lineas     PreventaLinea[]
+
+  @@unique([producto_id, unidad_id])
+  @@map("producto_unidad")
+  @@schema("public")
+}
+
+/// Múltiples códigos de barras (EAN-13, UPC, internos por empaque) — únicos globalmente
+model CodigoBarras {
+  codigo             String @id @db.VarChar(40)
+  producto_id        String @db.Uuid
+  producto_unidad_id String @db.Uuid
+
+  producto        Producto       @relation(fields: [producto_id], references: [id], onDelete: Cascade)
+  producto_unidad ProductoUnidad @relation(fields: [producto_unidad_id], references: [id], onDelete: Cascade)
+
+  @@index([producto_id])
+  @@map("codigo_barras")
+  @@schema("public")
+}
+
+model ProductoRelacion {
+  producto_id    String               @db.Uuid
+  relacionado_id String               @db.Uuid
+  tipo           TipoRelacionProducto
+  prioridad      Int                  @default(0) @db.SmallInt
+
+  producto    Producto @relation("RelacionOrigen", fields: [producto_id], references: [id], onDelete: Cascade)
+  relacionado Producto @relation("RelacionDestino", fields: [relacionado_id], references: [id], onDelete: Cascade)
+
+  @@id([producto_id, relacionado_id, tipo])
+  @@map("producto_relacion")
+  @@schema("public")
+}
+
+model ProductoUbicacion {
+  producto_id  String  @db.Uuid
+  ubicacion_id String  @db.Uuid
+  es_primaria  Boolean @default(false)
+
+  producto  Producto  @relation(fields: [producto_id], references: [id], onDelete: Cascade)
+  ubicacion Ubicacion @relation(fields: [ubicacion_id], references: [id])
+
+  @@id([producto_id, ubicacion_id])
+  @@map("producto_ubicacion")
+  @@schema("public")
+}
+
+/// RF-07: un kit no tiene stock propio; disponibilidad = min(⌊disp_i / q_i⌋)
+model KitComponente {
+  kit_id        String  @db.Uuid
+  componente_id String  @db.Uuid
+  cantidad_base Decimal @db.Decimal(18, 4)
+
+  kit        Producto @relation("KitPadre", fields: [kit_id], references: [id], onDelete: Cascade)
+  componente Producto @relation("KitHijo", fields: [componente_id], references: [id])
+
+  @@id([kit_id, componente_id])
+  @@map("kit_componente")
+  @@schema("public")
+}
+
+/// Inventario tridimensional por SKU × bodega. Invariante (CHECK):
+///   fisico = disponible + reservado + custodia, todos ≥ 0
+model InventarioSaldo {
+  producto_id            String   @db.Uuid
+  bodega_id              String   @db.Uuid
+  fisico                 Decimal  @default(0) @db.Decimal(18, 4)
+  disponible             Decimal  @default(0) @db.Decimal(18, 4)
+  reservado              Decimal  @default(0) @db.Decimal(18, 4)
+  custodia               Decimal  @default(0) @db.Decimal(18, 4)
+  faltante_por_conciliar Decimal  @default(0) @db.Decimal(18, 4) /// ventas offline sin respaldo (CB-01)
+  stock_minimo           Decimal  @default(0) @db.Decimal(18, 4)
+  stock_maximo           Decimal  @default(0) @db.Decimal(18, 4)
+  dias_reposicion        Int      @default(0) @db.SmallInt
+  bloqueado_venta        Boolean  @default(false) /// CB-02 stock fantasma
+  motivo_bloqueo         String?  @db.VarChar(250)
+  version                Int      @default(1)
+  actualizado_en         DateTime @updatedAt @db.Timestamptz(3)
+
+  producto Producto @relation(fields: [producto_id], references: [id])
+  bodega   Bodega   @relation(fields: [bodega_id], references: [id])
+
+  @@id([producto_id, bodega_id])
+  @@index([bodega_id])
+  @@map("inventario_saldo")
+  @@schema("public")
+}
+
+/// Kardex valorizado cronológico e inalterable (RF-09). Saldos = existencia propia (disponible+reservado).
+model KardexMovimiento {
+  id               BigInt               @id @default(autoincrement())
+  producto_id      String               @db.Uuid
+  bodega_id        String               @db.Uuid
+  tipo             TipoMovimientoKardex
+  naturaleza       NaturalezaMovimiento
+  cantidad         Decimal              @db.Decimal(18, 4) /// siempre > 0
+  saldo_anterior   Decimal              @db.Decimal(18, 4)
+  saldo_nuevo      Decimal              @db.Decimal(18, 4)
+  costo_unitario   Decimal              @db.Decimal(18, 6)
+  costo_total      Decimal              @db.Decimal(18, 2)
+  cpp_anterior     Decimal              @db.Decimal(18, 6)
+  cpp_nuevo        Decimal              @db.Decimal(18, 6)
+  documento_tipo   TipoDocumento
+  documento_id     String               @db.Uuid
+  documento_numero String               @db.VarChar(40)
+  usuario_id       String               @db.Uuid
+  terminal_id      String?              @db.Uuid
+  fecha_contable   DateTime             @db.Date
+  creado_en        DateTime             @default(now()) @db.Timestamptz(3)
+
+  producto Producto  @relation(fields: [producto_id], references: [id])
+  bodega   Bodega    @relation(fields: [bodega_id], references: [id])
+  usuario  Usuario   @relation(fields: [usuario_id], references: [id])
+  terminal Terminal? @relation(fields: [terminal_id], references: [id])
+
+  @@index([producto_id, bodega_id, id])
+  @@index([documento_tipo, documento_id])
+  @@index([fecha_contable])
+  @@map("kardex_movimiento")
+  @@schema("public")
+}
+
+/// Subledger de custodia por línea de factura (RF-15). CHECK: entregada + cancelada ≤ facturada
+model CustodiaSaldo {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  factura_linea_id   String   @unique @db.Uuid
+  cliente_id         String   @db.Uuid
+  producto_id        String   @db.Uuid
+  bodega_id          String   @db.Uuid
+  cantidad_facturada Decimal  @db.Decimal(18, 4)
+  cantidad_entregada Decimal  @default(0) @db.Decimal(18, 4)
+  cantidad_cancelada Decimal  @default(0) @db.Decimal(18, 4)
+  costo_unitario     Decimal  @db.Decimal(18, 6) /// congelado al facturar
+  creado_en          DateTime @default(now()) @db.Timestamptz(3)
+  actualizado_en     DateTime @updatedAt @db.Timestamptz(3)
+
+  factura_linea FacturaLinea @relation(fields: [factura_linea_id], references: [id])
+  cliente       Cliente      @relation(fields: [cliente_id], references: [id])
+  producto      Producto     @relation(fields: [producto_id], references: [id])
+  bodega        Bodega       @relation(fields: [bodega_id], references: [id])
+
+  // — relaciones inversas —
+  movimiento_custodias MovimientoCustodia[]
+
+  @@index([cliente_id])
+  @@index([producto_id, bodega_id])
+  @@map("custodia_saldo")
+  @@schema("public")
+}
+
+model MovimientoCustodia {
+  id                String                 @id @default(uuid(7)) @db.Uuid
+  custodia_saldo_id String                 @db.Uuid
+  tipo              TipoMovimientoCustodia
+  cantidad          Decimal                @db.Decimal(18, 4)
+  vale_retiro_id    String?                @db.Uuid
+  nota_credito_id   String?                @db.Uuid
+  usuario_id        String                 @db.Uuid
+  creado_en         DateTime               @default(now()) @db.Timestamptz(3)
+
+  custodia_saldo CustodiaSaldo @relation(fields: [custodia_saldo_id], references: [id])
+  vale_retiro    ValeRetiro?   @relation(fields: [vale_retiro_id], references: [id])
+  nota_credito   NotaCredito?  @relation(fields: [nota_credito_id], references: [id])
+  usuario        Usuario       @relation(fields: [usuario_id], references: [id])
+
+  @@index([custodia_saldo_id])
+  @@map("movimiento_custodia")
+  @@schema("public")
+}
+
+model Serie {
+  id                 String      @id @default(uuid(7)) @db.Uuid
+  producto_id        String      @db.Uuid
+  numero             String      @db.VarChar(80)
+  estado             EstadoSerie @default(EN_STOCK)
+  bodega_id          String?     @db.Uuid
+  recepcion_linea_id String?     @db.Uuid
+  factura_linea_id   String?     @db.Uuid
+  orden_salida_id    String?     @db.Uuid
+  garantia_hasta     DateTime?   @db.Date
+  creado_en          DateTime    @default(now()) @db.Timestamptz(3)
+  actualizado_en     DateTime    @updatedAt @db.Timestamptz(3)
+
+  producto        Producto        @relation(fields: [producto_id], references: [id])
+  bodega          Bodega?         @relation(fields: [bodega_id], references: [id])
+  recepcion_linea RecepcionLinea? @relation(fields: [recepcion_linea_id], references: [id])
+  factura_linea   FacturaLinea?   @relation(fields: [factura_linea_id], references: [id])
+  orden_salida    OrdenSalida?    @relation(fields: [orden_salida_id], references: [id])
+
+  @@unique([producto_id, numero])
+  @@map("serie")
+  @@schema("public")
+}
+
+/// CB-05: acumulado mensual de merma técnica vs salidas por SKU
+model MermaMensual {
+  producto_id     String   @db.Uuid
+  periodo         Int /// AAAAMM
+  salidas_base    Decimal  @default(0) @db.Decimal(18, 4)
+  merma_base      Decimal  @default(0) @db.Decimal(18, 4)
+  umbral_superado Boolean  @default(false)
+  actualizado_en  DateTime @updatedAt @db.Timestamptz(3)
+
+  producto Producto @relation(fields: [producto_id], references: [id])
+
+  @@id([producto_id, periodo])
+  @@map("merma_mensual")
+  @@schema("public")
+}
+
+/// Tercero único (cliente/proveedor/transportador) por identificación tributaria
+model Tercero {
+  id                         String             @id @default(uuid(7)) @db.Uuid
+  tipo_identificacion        TipoIdentificacion
+  numero_identificacion      String             @db.VarChar(20)
+  dv                         String?            @db.VarChar(1)
+  razon_social               String             @db.VarChar(200)
+  email                      String?            @db.VarChar(150)
+  telefono                   String?            @db.VarChar(40)
+  direccion                  String?            @db.VarChar(250)
+  ciudad                     String?            @db.VarChar(80)
+  regimen                    String?            @db.VarChar(60)
+  responsabilidades_fiscales String[]           @default([])
+  creado_por_id              String             @db.Uuid
+  creado_en                  DateTime           @default(now()) @db.Timestamptz(3)
+  actualizado_en             DateTime           @updatedAt @db.Timestamptz(3)
+
+  creado_por Usuario @relation("TerceroCreador", fields: [creado_por_id], references: [id])
+
+  // — relaciones inversas —
+  cliente            Cliente?
+  gastos             Gasto[]
+  liquidacion_fletes LiquidacionFlete[]
+  proveedor          Proveedor?
+  vehiculos          Vehiculo[]
+
+  @@unique([tipo_identificacion, numero_identificacion])
+  @@map("tercero")
+  @@schema("public")
+}
+
+model Proveedor {
+  id                    String         @id @default(uuid(7)) @db.Uuid
+  tercero_id            String         @unique @db.Uuid
+  plazo_dias            Int            @default(0)
+  tiempo_entrega_dias   Int            @default(0)
+  descuento_pactado_pct Decimal        @default(0) @db.Decimal(5, 2)
+  pronto_pago_pct       Decimal        @default(0) @db.Decimal(5, 2)
+  pronto_pago_dias      Int            @default(0)
+  estado                EstadoRegistro @default(ACTIVO)
+  creado_por_id         String         @db.Uuid /// SoD: no puede autorizar pagos a este proveedor
+  creado_en             DateTime       @default(now()) @db.Timestamptz(3)
+
+  tercero    Tercero @relation(fields: [tercero_id], references: [id])
+  creado_por Usuario @relation("ProveedorCreador", fields: [creado_por_id], references: [id])
+
+  // — relaciones inversas —
+  factura_proveedors      FacturaProveedor[]
+  nota_credito_proveedors NotaCreditoProveedor[]
+  orden_compras           OrdenCompra[]
+  pago_proveedors         PagoProveedor[]
+  proveedor_productos     ProveedorProducto[]
+
+  @@map("proveedor")
+  @@schema("public")
+}
+
+model ProveedorProducto {
+  proveedor_id         String  @db.Uuid
+  producto_id          String  @db.Uuid
+  referencia_proveedor String? @db.VarChar(80)
+  ultimo_costo         Decimal @default(0) @db.Decimal(18, 6)
+  tiempo_entrega_dias  Int     @default(0)
+
+  proveedor Proveedor @relation(fields: [proveedor_id], references: [id])
+  producto  Producto  @relation(fields: [producto_id], references: [id])
+
+  @@id([proveedor_id, producto_id])
+  @@map("proveedor_producto")
+  @@schema("public")
+}
+
+model OrdenCompra {
+  id              String            @id @default(uuid(7)) @db.Uuid
+  numero          String            @unique @db.VarChar(30)
+  proveedor_id    String            @db.Uuid
+  sucursal_id     String            @db.Uuid
+  bodega_id       String            @db.Uuid
+  estado          EstadoOrdenCompra @default(BORRADOR)
+  fecha           DateTime          @db.Date
+  fecha_esperada  DateTime?         @db.Date
+  subtotal        Decimal           @default(0) @db.Decimal(18, 2)
+  impuestos       Decimal           @default(0) @db.Decimal(18, 2)
+  total           Decimal           @default(0) @db.Decimal(18, 2)
+  observaciones   String?
+  creada_por_id   String            @db.Uuid
+  aprobada_por_id String?           @db.Uuid
+  aprobada_en     DateTime?         @db.Timestamptz(3)
+  creado_en       DateTime          @default(now()) @db.Timestamptz(3)
+  actualizado_en  DateTime          @updatedAt @db.Timestamptz(3)
+
+  proveedor    Proveedor @relation(fields: [proveedor_id], references: [id])
+  sucursal     Sucursal  @relation(fields: [sucursal_id], references: [id])
+  bodega       Bodega    @relation(fields: [bodega_id], references: [id])
+  creada_por   Usuario   @relation("OcCreador", fields: [creada_por_id], references: [id])
+  aprobada_por Usuario?  @relation("OcAprobador", fields: [aprobada_por_id], references: [id])
+
+  // — relaciones inversas —
+  orden_compra_lineas OrdenCompraLinea[]
+  recepcions          Recepcion[]
+
+  @@index([proveedor_id, fecha])
+  @@map("orden_compra")
+  @@schema("public")
+}
+
+model OrdenCompraLinea {
+  id                     String  @id @default(uuid(7)) @db.Uuid
+  orden_compra_id        String  @db.Uuid
+  producto_id            String  @db.Uuid
+  producto_unidad_id     String  @db.Uuid
+  cantidad               Decimal @db.Decimal(18, 4) /// en UM de compra
+  cantidad_base          Decimal @db.Decimal(18, 4)
+  costo_unitario         Decimal @db.Decimal(18, 6) /// por UM de compra
+  descuento_pct          Decimal @default(0) @db.Decimal(5, 2)
+  impuesto_id            String? @db.Uuid
+  cantidad_recibida_base Decimal @default(0) @db.Decimal(18, 4)
+
+  orden_compra    OrdenCompra    @relation(fields: [orden_compra_id], references: [id])
+  producto        Producto       @relation(fields: [producto_id], references: [id])
+  producto_unidad ProductoUnidad @relation(fields: [producto_unidad_id], references: [id])
+  impuesto        Impuesto?      @relation(fields: [impuesto_id], references: [id])
+
+  // — relaciones inversas —
+  recepcion_lineas RecepcionLinea[]
+
+  @@index([orden_compra_id])
+  @@map("orden_compra_linea")
+  @@schema("public")
+}
+
+/// Recepción CIEGA (RF-08): el bodeguero no ve cantidades de la OC. SoD: recibido_por ≠ OC.creada_por
+model Recepcion {
+  id                       String          @id @default(uuid(7)) @db.Uuid
+  numero                   String          @unique @db.VarChar(30)
+  orden_compra_id          String          @db.Uuid
+  bodega_id                String          @db.Uuid
+  remision_proveedor       String?         @db.VarChar(40)
+  factura_proveedor_numero String?         @db.VarChar(40)
+  valor_flete              Decimal         @default(0) @db.Decimal(18, 2)
+  valor_seguro             Decimal         @default(0) @db.Decimal(18, 2)
+  estado                   EstadoRecepcion @default(EN_CONTEO)
+  recibido_por_id          String          @db.Uuid
+  aprobada_por_id          String?         @db.Uuid
+  aprobada_en              DateTime?       @db.Timestamptz(3)
+  fecha_contable           DateTime        @db.Date
+  creado_en                DateTime        @default(now()) @db.Timestamptz(3)
+
+  orden_compra OrdenCompra @relation(fields: [orden_compra_id], references: [id])
+  bodega       Bodega      @relation(fields: [bodega_id], references: [id])
+  recibido_por Usuario     @relation("RecepcionReceptor", fields: [recibido_por_id], references: [id])
+  aprobada_por Usuario?    @relation("RecepcionAprobador", fields: [aprobada_por_id], references: [id])
+
+  // — relaciones inversas —
+  acta_discrepancias ActaDiscrepancia[]
+  factura_proveedors FacturaProveedor[]
+  recepcion_lineas   RecepcionLinea[]
+
+  @@index([orden_compra_id])
+  @@map("recepcion")
+  @@schema("public")
+}
+
+model RecepcionLinea {
+  id                     String  @id @default(uuid(7)) @db.Uuid
+  recepcion_id           String  @db.Uuid
+  orden_compra_linea_id  String? @db.Uuid /// null = ítem no pedido (sobrante)
+  producto_id            String  @db.Uuid
+  cantidad_contada_base  Decimal @db.Decimal(18, 4)
+  cantidad_averiada_base Decimal @default(0) @db.Decimal(18, 4)
+  costo_unitario_base    Decimal @default(0) @db.Decimal(18, 6) /// incluye flete/seguro prorrateado
+  ubicacion_id           String? @db.Uuid
+
+  recepcion          Recepcion         @relation(fields: [recepcion_id], references: [id])
+  orden_compra_linea OrdenCompraLinea? @relation(fields: [orden_compra_linea_id], references: [id])
+  producto           Producto          @relation(fields: [producto_id], references: [id])
+  ubicacion          Ubicacion?        @relation(fields: [ubicacion_id], references: [id])
+
+  // — relaciones inversas —
+  acta_discrepancias ActaDiscrepancia[]
+  series             Serie[]
+
+  @@index([recepcion_id])
+  @@map("recepcion_linea")
+  @@schema("public")
+}
+
+/// Acta de discrepancia (faltante/sobrante/avería). SoD: aprobada_por ≠ recibido_por
+model ActaDiscrepancia {
+  id                 String           @id @default(uuid(7)) @db.Uuid
+  recepcion_id       String           @db.Uuid
+  recepcion_linea_id String?          @db.Uuid
+  producto_id        String           @db.Uuid
+  tipo               TipoDiscrepancia
+  cantidad_base      Decimal          @db.Decimal(18, 4)
+  observacion        String?
+  estado             EstadoAprobable  @default(PENDIENTE)
+  aprobada_por_id    String?          @db.Uuid
+  aprobada_en        DateTime?        @db.Timestamptz(3)
+  creado_en          DateTime         @default(now()) @db.Timestamptz(3)
+
+  recepcion       Recepcion       @relation(fields: [recepcion_id], references: [id])
+  recepcion_linea RecepcionLinea? @relation(fields: [recepcion_linea_id], references: [id])
+  producto        Producto        @relation(fields: [producto_id], references: [id])
+  aprobada_por    Usuario?        @relation(fields: [aprobada_por_id], references: [id])
+
+  @@map("acta_discrepancia")
+  @@schema("public")
+}
+
+model Vehiculo {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  placa            String         @unique @db.VarChar(10)
+  tipo             TipoVehiculo
+  capacidad_kg     Decimal        @db.Decimal(12, 2)
+  capacidad_m3     Decimal        @db.Decimal(12, 3)
+  transportador_id String?        @db.Uuid /// tercero si es tercerizado
+  estado           EstadoRegistro @default(ACTIVO)
+
+  transportador Tercero? @relation(fields: [transportador_id], references: [id])
+
+  // — relaciones inversas —
+  rutas     Ruta[]
+  traslados Traslado[]
+
+  @@map("vehiculo")
+  @@schema("public")
+}
+
+/// RF-10: origen → bodega virtual EN TRÁNSITO → destino (confirmación por conteo)
+model Traslado {
+  id                        String         @id @default(uuid(7)) @db.Uuid
+  numero                    String         @unique @db.VarChar(30)
+  bodega_origen_id          String         @db.Uuid
+  bodega_destino_id         String         @db.Uuid
+  bodega_transito_id        String         @db.Uuid
+  estado                    EstadoTraslado @default(EN_TRANSITO)
+  despachado_por_id         String         @db.Uuid
+  responsable_transporte_id String         @db.Uuid
+  vehiculo_id               String?        @db.Uuid
+  recibido_por_id           String?        @db.Uuid
+  limite_confirmacion       DateTime       @db.Timestamptz(3)
+  despachado_en             DateTime       @default(now()) @db.Timestamptz(3)
+  recibido_en               DateTime?      @db.Timestamptz(3)
+  fecha_contable            DateTime       @db.Date
+
+  bodega_origen          Bodega    @relation("TrasladoOrigen", fields: [bodega_origen_id], references: [id])
+  bodega_destino         Bodega    @relation("TrasladoDestino", fields: [bodega_destino_id], references: [id])
+  bodega_transito        Bodega    @relation("TrasladoTransito", fields: [bodega_transito_id], references: [id])
+  despachado_por         Usuario   @relation("TrasladoDespachador", fields: [despachado_por_id], references: [id])
+  responsable_transporte Usuario   @relation("TrasladoResponsable", fields: [responsable_transporte_id], references: [id])
+  recibido_por           Usuario?  @relation("TrasladoReceptor", fields: [recibido_por_id], references: [id])
+  vehiculo               Vehiculo? @relation(fields: [vehiculo_id], references: [id])
+
+  // — relaciones inversas —
+  cuenta_investigacions CuentaInvestigacion[]
+  traslado_lineas       TrasladoLinea[]
+
+  @@index([estado, limite_confirmacion])
+  @@map("traslado")
+  @@schema("public")
+}
+
+model TrasladoLinea {
+  id                     String   @id @default(uuid(7)) @db.Uuid
+  traslado_id            String   @db.Uuid
+  producto_id            String   @db.Uuid
+  cantidad_enviada_base  Decimal  @db.Decimal(18, 4)
+  cantidad_recibida_base Decimal? @db.Decimal(18, 4)
+  costo_unitario         Decimal  @db.Decimal(18, 6)
+
+  traslado Traslado @relation(fields: [traslado_id], references: [id])
+  producto Producto @relation(fields: [producto_id], references: [id])
+
+  @@index([traslado_id])
+  @@map("traslado_linea")
+  @@schema("public")
+}
+
+/// RF-10: faltantes de traslado retenidos a cargo del responsable del transporte
+model CuentaInvestigacion {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  traslado_id    String          @db.Uuid
+  responsable_id String          @db.Uuid
+  producto_id    String          @db.Uuid
+  cantidad_base  Decimal         @db.Decimal(18, 4)
+  valor          Decimal         @db.Decimal(18, 2)
+  estado         EstadoAprobable @default(PENDIENTE)
+  resolucion     String?
+  creado_en      DateTime        @default(now()) @db.Timestamptz(3)
+
+  traslado    Traslado @relation(fields: [traslado_id], references: [id])
+  responsable Usuario  @relation(fields: [responsable_id], references: [id])
+  producto    Producto @relation(fields: [producto_id], references: [id])
+
+  @@map("cuenta_investigacion")
+  @@schema("public")
+}
+
+/// RF-11: conteo cíclico ciego con saldo teórico congelado al corte
+model ConteoCiclico {
+  id              String       @id @default(uuid(7)) @db.Uuid
+  numero          String       @unique @db.VarChar(30)
+  bodega_id       String       @db.Uuid
+  alcance         Json /// { pasillos?, categorias?, abc? }
+  es_urgente      Boolean      @default(false) /// CB-02
+  estado          EstadoConteo @default(PROGRAMADO)
+  creado_por_id   String       @db.Uuid
+  corte_en        DateTime?    @db.Timestamptz(3)
+  aprobado_por_id String?      @db.Uuid
+  aprobado_en     DateTime?    @db.Timestamptz(3)
+  creado_en       DateTime     @default(now()) @db.Timestamptz(3)
+
+  bodega       Bodega   @relation(fields: [bodega_id], references: [id])
+  creado_por   Usuario  @relation("ConteoCreador", fields: [creado_por_id], references: [id])
+  aprobado_por Usuario? @relation("ConteoAprobador", fields: [aprobado_por_id], references: [id])
+
+  // — relaciones inversas —
+  ajuste_inventarios AjusteInventario[]
+  conteo_lineas      ConteoLinea[]
+
+  @@map("conteo_ciclico")
+  @@schema("public")
+}
+
+model ConteoLinea {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  conteo_id         String   @db.Uuid
+  producto_id       String   @db.Uuid
+  ubicacion_id      String?  @db.Uuid
+  saldo_congelado   Decimal  @db.Decimal(18, 4) /// NUNCA expuesto al conteador
+  conteo_1          Decimal? @db.Decimal(18, 4)
+  conteo_1_por_id   String?  @db.Uuid
+  conteo_2          Decimal? @db.Decimal(18, 4)
+  conteo_2_por_id   String?  @db.Uuid
+  requiere_reconteo Boolean  @default(false)
+  diferencia_final  Decimal? @db.Decimal(18, 4)
+
+  conteo       ConteoCiclico @relation(fields: [conteo_id], references: [id])
+  producto     Producto      @relation(fields: [producto_id], references: [id])
+  ubicacion    Ubicacion?    @relation(fields: [ubicacion_id], references: [id])
+  conteo_1_por Usuario?      @relation("ConteoPrimero", fields: [conteo_1_por_id], references: [id])
+  conteo_2_por Usuario?      @relation("ConteoSegundo", fields: [conteo_2_por_id], references: [id])
+
+  @@unique([conteo_id, producto_id, ubicacion_id])
+  @@map("conteo_linea")
+  @@schema("public")
+}
+
+/// Ajustes solo afectan Kardex tras aprobación (RF-11). SoD: aprobado_por ≠ solicitado_por
+model AjusteInventario {
+  id                String          @id @default(uuid(7)) @db.Uuid
+  numero            String          @unique @db.VarChar(30)
+  bodega_id         String          @db.Uuid
+  conteo_id         String?         @db.Uuid
+  motivo            MotivoAjuste
+  justificacion     String
+  estado            EstadoAprobable @default(PENDIENTE)
+  solicitado_por_id String          @db.Uuid
+  aprobado_por_id   String?         @db.Uuid
+  aprobado_en       DateTime?       @db.Timestamptz(3)
+  fecha_contable    DateTime        @db.Date
+  creado_en         DateTime        @default(now()) @db.Timestamptz(3)
+
+  bodega         Bodega         @relation(fields: [bodega_id], references: [id])
+  conteo         ConteoCiclico? @relation(fields: [conteo_id], references: [id])
+  solicitado_por Usuario        @relation("AjusteSolicitante", fields: [solicitado_por_id], references: [id])
+  aprobado_por   Usuario?       @relation("AjusteAprobador", fields: [aprobado_por_id], references: [id])
+
+  // — relaciones inversas —
+  ajuste_lineas AjusteLinea[]
+
+  @@map("ajuste_inventario")
+  @@schema("public")
+}
+
+model AjusteLinea {
+  id             String  @id @default(uuid(7)) @db.Uuid
+  ajuste_id      String  @db.Uuid
+  producto_id    String  @db.Uuid
+  cantidad_base  Decimal @db.Decimal(18, 4) /// con signo: + sobrante, − faltante
+  costo_unitario Decimal @db.Decimal(18, 6)
+
+  ajuste   AjusteInventario @relation(fields: [ajuste_id], references: [id])
+  producto Producto         @relation(fields: [producto_id], references: [id])
+
+  @@map("ajuste_linea")
+  @@schema("public")
+}
+
+// =============================================================================
+// MÓDULO 3 · VENTAS, POS, CUSTODIA Y LOGÍSTICA  (RF-12 .. RF-17)
+// =============================================================================
+
+model ListaPrecio {
+  id       String          @id @default(uuid(7)) @db.Uuid
+  codigo   String          @unique @db.VarChar(20)
+  nombre   String          @db.VarChar(80)
+  segmento SegmentoCliente
+  estado   EstadoRegistro  @default(ACTIVO)
+
+  // — relaciones inversas —
+  clientes           Cliente[]
+  escala_descuentos  EscalaDescuento[]
+  lista_precio_items ListaPrecioItem[]
+
+  @@map("lista_precio")
+  @@schema("public")
+}
+
+model ListaPrecioItem {
+  lista_precio_id    String   @db.Uuid
+  producto_unidad_id String   @db.Uuid
+  precio             Decimal  @db.Decimal(18, 6) /// sin impuestos, por UM de venta
+  vigente_desde      DateTime @default(now()) @db.Timestamptz(3)
+  actualizado_en     DateTime @updatedAt @db.Timestamptz(3)
+
+  lista_precio    ListaPrecio    @relation(fields: [lista_precio_id], references: [id])
+  producto_unidad ProductoUnidad @relation(fields: [producto_unidad_id], references: [id])
+
+  @@id([lista_precio_id, producto_unidad_id])
+  @@map("lista_precio_item")
+  @@schema("public")
+}
+
+model EscalaDescuento {
+  id                   String  @id @default(uuid(7)) @db.Uuid
+  lista_precio_id      String  @db.Uuid
+  producto_id          String? @db.Uuid
+  categoria_id         String? @db.Uuid
+  cantidad_minima_base Decimal @db.Decimal(18, 4)
+  descuento_pct        Decimal @db.Decimal(5, 2)
+
+  lista_precio ListaPrecio @relation(fields: [lista_precio_id], references: [id])
+  producto     Producto?   @relation(fields: [producto_id], references: [id])
+  categoria    Categoria?  @relation(fields: [categoria_id], references: [id])
+
+  @@map("escala_descuento")
+  @@schema("public")
+}
+
+model Cliente {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  tercero_id      String          @unique @db.Uuid
+  segmento        SegmentoCliente @default(MOSTRADOR)
+  lista_precio_id String          @db.Uuid
+  cupo_credito    Decimal         @default(0) @db.Decimal(18, 2)
+  plazo_dias      Int             @default(0)
+  dias_gracia     Int             @default(0)
+  bloqueado_mora  Boolean         @default(false)
+  vendedor_id     String?         @db.Uuid
+  estado          EstadoRegistro  @default(ACTIVO)
+  creado_en       DateTime        @default(now()) @db.Timestamptz(3)
+  actualizado_en  DateTime        @updatedAt @db.Timestamptz(3)
+
+  tercero      Tercero     @relation(fields: [tercero_id], references: [id])
+  lista_precio ListaPrecio @relation(fields: [lista_precio_id], references: [id])
+  vendedor     Usuario?    @relation(fields: [vendedor_id], references: [id])
+
+  // — relaciones inversas —
+  cliente_direccions  ClienteDireccion[]
+  cotizacions         Cotizacion[]
+  cuenta_por_cobrars  CuentaPorCobrar[]
+  custodia_saldos     CustodiaSaldo[]
+  facturas            Factura[]
+  gestion_cobros      GestionCobro[]
+  persona_autorizadas PersonaAutorizada[]
+  preventas           Preventa[]
+  recibo_cajas        ReciboCaja[]
+  saldo_favors        SaldoFavor[]
+
+  @@map("cliente")
+  @@schema("public")
+}
+
+model Zona {
+  id                String  @id @default(uuid(7)) @db.Uuid
+  codigo            String  @unique @db.VarChar(20)
+  nombre            String  @db.VarChar(80)
+  sucursal_id       String  @db.Uuid
+  tarifa_flete_base Decimal @default(0) @db.Decimal(18, 2)
+
+  sucursal Sucursal @relation(fields: [sucursal_id], references: [id])
+
+  // — relaciones inversas —
+  cliente_direccions ClienteDireccion[]
+  rutas              Ruta[]
+
+  @@map("zona")
+  @@schema("public")
+}
+
+model ClienteDireccion {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  cliente_id  String         @db.Uuid
+  nombre_obra String         @db.VarChar(120)
+  direccion   String         @db.VarChar(250)
+  zona_id     String?        @db.Uuid
+  latitud     Decimal?       @db.Decimal(9, 6)
+  longitud    Decimal?       @db.Decimal(9, 6)
+  estado      EstadoRegistro @default(ACTIVO)
+
+  cliente Cliente @relation(fields: [cliente_id], references: [id])
+  zona    Zona?   @relation(fields: [zona_id], references: [id])
+
+  // — relaciones inversas —
+  cotizacions   Cotizacion[]
+  facturas      Factura[]
+  orden_salidas OrdenSalida[]
+
+  @@map("cliente_direccion")
+  @@schema("public")
+}
+
+model PersonaAutorizada {
+  id                    String         @id @default(uuid(7)) @db.Uuid
+  cliente_id            String         @db.Uuid
+  nombre                String         @db.VarChar(150)
+  numero_identificacion String         @db.VarChar(20)
+  telefono              String?        @db.VarChar(40)
+  estado                EstadoRegistro @default(ACTIVO)
+
+  cliente Cliente @relation(fields: [cliente_id], references: [id])
+
+  // — relaciones inversas —
+  vale_retiros ValeRetiro[]
+
+  @@unique([cliente_id, numero_identificacion])
+  @@map("persona_autorizada")
+  @@schema("public")
+}
+
+model Cotizacion {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  numero         String           @unique @db.VarChar(30)
+  cliente_id     String           @db.Uuid
+  direccion_id   String?          @db.Uuid
+  vendedor_id    String           @db.Uuid
+  sucursal_id    String           @db.Uuid
+  estado         EstadoCotizacion @default(BORRADOR)
+  vigente_hasta  DateTime         @db.Date
+  reserva_hasta  DateTime?        @db.Timestamptz(3)
+  condiciones    String?
+  valor_flete    Decimal          @default(0) @db.Decimal(18, 2)
+  subtotal       Decimal          @default(0) @db.Decimal(18, 2)
+  impuestos      Decimal          @default(0) @db.Decimal(18, 2)
+  total          Decimal          @default(0) @db.Decimal(18, 2)
+  creado_en      DateTime         @default(now()) @db.Timestamptz(3)
+  actualizado_en DateTime         @updatedAt @db.Timestamptz(3)
+
+  cliente   Cliente           @relation(fields: [cliente_id], references: [id])
+  direccion ClienteDireccion? @relation(fields: [direccion_id], references: [id])
+  vendedor  Usuario           @relation(fields: [vendedor_id], references: [id])
+  sucursal  Sucursal          @relation(fields: [sucursal_id], references: [id])
+
+  // — relaciones inversas —
+  cotizacion_lineas CotizacionLinea[]
+  facturas          Factura[]
+  preventas         Preventa[]
+
+  @@index([vendedor_id, creado_en])
+  @@map("cotizacion")
+  @@schema("public")
+}
+
+model CotizacionLinea {
+  id                       String  @id @default(uuid(7)) @db.Uuid
+  cotizacion_id            String  @db.Uuid
+  producto_id              String  @db.Uuid
+  producto_unidad_id       String  @db.Uuid
+  bodega_id                String? @db.Uuid
+  cantidad                 Decimal @db.Decimal(18, 4)
+  cantidad_base            Decimal @db.Decimal(18, 4)
+  precio_unitario          Decimal @db.Decimal(18, 6)
+  descuento_pct            Decimal @default(0) @db.Decimal(5, 2)
+  cantidad_convertida_base Decimal @default(0) @db.Decimal(18, 4)
+
+  cotizacion      Cotizacion     @relation(fields: [cotizacion_id], references: [id])
+  producto        Producto       @relation(fields: [producto_id], references: [id])
+  producto_unidad ProductoUnidad @relation(fields: [producto_unidad_id], references: [id])
+  bodega          Bodega?        @relation(fields: [bodega_id], references: [id])
+
+  @@map("cotizacion_linea")
+  @@schema("public")
+}
+
+/// Preventa de mostrador: el vendedor arma, entrega ticket con código; el cajero solo escanea y cobra (RF-14a)
+model Preventa {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  codigo_ticket  String         @unique @db.VarChar(30)
+  cliente_id     String?        @db.Uuid
+  vendedor_id    String         @db.Uuid
+  terminal_id    String         @db.Uuid
+  cotizacion_id  String?        @db.Uuid
+  estado         EstadoPreventa @default(ABIERTA)
+  expira_en      DateTime       @db.Timestamptz(3)
+  total_estimado Decimal        @default(0) @db.Decimal(18, 2)
+  creado_en      DateTime       @default(now()) @db.Timestamptz(3)
+
+  cliente    Cliente?    @relation(fields: [cliente_id], references: [id])
+  vendedor   Usuario     @relation(fields: [vendedor_id], references: [id])
+  terminal   Terminal    @relation(fields: [terminal_id], references: [id])
+  cotizacion Cotizacion? @relation(fields: [cotizacion_id], references: [id])
+
+  // — relaciones inversas —
+  factura         Factura?
+  preventa_lineas PreventaLinea[]
+
+  @@map("preventa")
+  @@schema("public")
+}
+
+model PreventaLinea {
+  id                 String  @id @default(uuid(7)) @db.Uuid
+  preventa_id        String  @db.Uuid
+  producto_id        String  @db.Uuid
+  producto_unidad_id String  @db.Uuid
+  bodega_id          String  @db.Uuid
+  cantidad           Decimal @db.Decimal(18, 4)
+  cantidad_base      Decimal @db.Decimal(18, 4)
+  precio_unitario    Decimal @db.Decimal(18, 6)
+  descuento_pct      Decimal @default(0) @db.Decimal(5, 2)
+
+  preventa        Preventa       @relation(fields: [preventa_id], references: [id])
+  producto        Producto       @relation(fields: [producto_id], references: [id])
+  producto_unidad ProductoUnidad @relation(fields: [producto_unidad_id], references: [id])
+  bodega          Bodega         @relation(fields: [bodega_id], references: [id])
+
+  @@map("preventa_linea")
+  @@schema("public")
+}
+
+/// Factura POS/electrónica/contingencia (RF-14). Nunca se borra (CB-03).
+model Factura {
+  id                      String           @id @default(uuid(7)) @db.Uuid
+  tipo                    TipoFactura
+  prefijo                 String           @db.VarChar(10)
+  numero                  BigInt
+  consecutivo_id          String           @db.Uuid
+  cliente_id              String           @db.Uuid
+  direccion_id            String?          @db.Uuid
+  vendedor_id             String?          @db.Uuid
+  cajero_id               String           @db.Uuid
+  terminal_id             String           @db.Uuid
+  turno_caja_id           String           @db.Uuid
+  sucursal_id             String           @db.Uuid
+  preventa_id             String?          @unique @db.Uuid
+  cotizacion_id           String?          @db.Uuid
+  modalidad_entrega       ModalidadEntrega @default(INMEDIATA)
+  es_credito              Boolean          @default(false)
+  fecha_emision           DateTime         @default(now()) @db.Timestamptz(3)
+  fecha_contable          DateTime         @db.Date
+  fecha_vencimiento       DateTime?        @db.Date
+  subtotal                Decimal          @db.Decimal(18, 2)
+  descuento               Decimal          @default(0) @db.Decimal(18, 2)
+  impuestos               Decimal          @db.Decimal(18, 2)
+  retenciones             Decimal          @default(0) @db.Decimal(18, 2)
+  valor_flete             Decimal          @default(0) @db.Decimal(18, 2)
+  total                   Decimal          @db.Decimal(18, 2)
+  costo_total             Decimal          @default(0) @db.Decimal(18, 2)
+  estado                  EstadoFactura    @default(EMITIDA)
+  estado_fiscal           EstadoFiscal     @default(PENDIENTE)
+  cufe                    String?          @unique @db.VarChar(128)
+  respuesta_fiscal        Json?
+  offline_uuid            String?          @unique @db.Uuid /// idempotencia de sincronización (CB-01)
+  anulada_en              DateTime?        @db.Timestamptz(3)
+  motivo_anulacion        String?
+  aprobacion_anulacion_id String?          @unique @db.Uuid
+  creado_en               DateTime         @default(now()) @db.Timestamptz(3)
+
+  consecutivo          Consecutivo           @relation(fields: [consecutivo_id], references: [id])
+  cliente              Cliente               @relation(fields: [cliente_id], references: [id])
+  direccion            ClienteDireccion?     @relation(fields: [direccion_id], references: [id])
+  vendedor             Usuario?              @relation("FacturaVendedor", fields: [vendedor_id], references: [id])
+  cajero               Usuario               @relation("FacturaCajero", fields: [cajero_id], references: [id])
+  terminal             Terminal              @relation(fields: [terminal_id], references: [id])
+  turno_caja           TurnoCaja             @relation(fields: [turno_caja_id], references: [id])
+  sucursal             Sucursal              @relation(fields: [sucursal_id], references: [id])
+  preventa             Preventa?             @relation(fields: [preventa_id], references: [id])
+  cotizacion           Cotizacion?           @relation(fields: [cotizacion_id], references: [id])
+  aprobacion_anulacion AprobacionSupervisor? @relation(fields: [aprobacion_anulacion_id], references: [id])
+
+  // — relaciones inversas —
+  cuenta_por_cobrar             CuentaPorCobrar?
+  factura_lineas                FacturaLinea[]
+  liquidacion_comision_detalles LiquidacionComisionDetalle[]
+  nota_creditos                 NotaCredito[]
+  orden_alistamientos           OrdenAlistamiento[]
+  orden_salidas                 OrdenSalida[]
+  pagos                         Pago[]
+  vale_retiros                  ValeRetiro[]
+
+  @@unique([prefijo, numero])
+  @@index([cliente_id, fecha_emision])
+  @@index([turno_caja_id])
+  @@index([fecha_contable])
+  @@index([estado_fiscal])
+  @@map("factura")
+  @@schema("public")
+}
+
+model FacturaLinea {
+  id                      String  @id @default(uuid(7)) @db.Uuid
+  factura_id              String  @db.Uuid
+  linea                   Int     @db.SmallInt
+  producto_id             String  @db.Uuid
+  producto_unidad_id      String  @db.Uuid
+  bodega_id               String  @db.Uuid
+  kit_linea_padre_id      String? @db.Uuid /// componentes explotados de un kit (RF-07)
+  cantidad                Decimal @db.Decimal(18, 4)
+  cantidad_base           Decimal @db.Decimal(18, 4)
+  precio_lista            Decimal @db.Decimal(18, 6)
+  precio_unitario         Decimal @db.Decimal(18, 6)
+  descuento_pct           Decimal @default(0) @db.Decimal(5, 2)
+  impuesto_id             String? @db.Uuid
+  tarifa_impuesto_pct     Decimal @default(0) @db.Decimal(7, 4)
+  valor_impuesto          Decimal @default(0) @db.Decimal(18, 2)
+  subtotal                Decimal @db.Decimal(18, 2)
+  total                   Decimal @db.Decimal(18, 2)
+  costo_unitario          Decimal @db.Decimal(18, 6) /// CPP vigente al facturar (base)
+  cantidad_entregada_base Decimal @default(0) @db.Decimal(18, 4)
+  cantidad_devuelta_base  Decimal @default(0) @db.Decimal(18, 4)
+
+  factura         Factura        @relation(fields: [factura_id], references: [id])
+  producto        Producto       @relation(fields: [producto_id], references: [id])
+  producto_unidad ProductoUnidad @relation(fields: [producto_unidad_id], references: [id])
+  bodega          Bodega         @relation(fields: [bodega_id], references: [id])
+  impuesto        Impuesto?      @relation(fields: [impuesto_id], references: [id])
+  kit_linea_padre FacturaLinea?  @relation("KitLinea", fields: [kit_linea_padre_id], references: [id])
+
+  // — relaciones inversas —
+  componentes_kit           FacturaLinea[]           @relation("KitLinea")
+  custodia_saldo            CustodiaSaldo?
+  nota_credito_lineas       NotaCreditoLinea[]
+  orden_alistamiento_lineas OrdenAlistamientoLinea[]
+  orden_salida_lineas       OrdenSalidaLinea[]
+  series                    Serie[]
+
+  @@unique([factura_id, linea])
+  @@index([producto_id])
+  @@map("factura_linea")
+  @@schema("public")
+}
+
+/// CB-07 barrera 5: ítems eliminados del carrito antes de totalizar
+model EventoCarrito {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  terminal_id String   @db.Uuid
+  usuario_id  String   @db.Uuid
+  turno_id    String?  @db.Uuid
+  carrito_ref String   @db.VarChar(40)
+  producto_id String   @db.Uuid
+  cantidad    Decimal  @db.Decimal(18, 4)
+  valor       Decimal  @db.Decimal(18, 2)
+  ocurrido_en DateTime @default(now()) @db.Timestamptz(3)
+
+  terminal Terminal   @relation(fields: [terminal_id], references: [id])
+  usuario  Usuario    @relation(fields: [usuario_id], references: [id])
+  turno    TurnoCaja? @relation(fields: [turno_id], references: [id])
+  producto Producto   @relation(fields: [producto_id], references: [id])
+
+  @@index([usuario_id, ocurrido_en])
+  @@map("evento_carrito")
+  @@schema("public")
+}
+
+model NotaCredito {
+  id                   String            @id @default(uuid(7)) @db.Uuid
+  prefijo              String            @db.VarChar(10)
+  numero               BigInt? /// se asigna al EMITIR
+  consecutivo_id       String?           @db.Uuid
+  factura_id           String            @db.Uuid
+  tipo                 TipoNotaCredito
+  motivo               String
+  destino_saldo        DestinoSaldoNc
+  estado               EstadoNotaCredito @default(SOLICITADA)
+  subtotal             Decimal           @default(0) @db.Decimal(18, 2)
+  impuestos            Decimal           @default(0) @db.Decimal(18, 2)
+  total                Decimal           @default(0) @db.Decimal(18, 2)
+  solicitada_por_id    String            @db.Uuid
+  inspeccionada_por_id String?           @db.Uuid
+  aprobada_por_id      String?           @db.Uuid
+  aprobacion_id        String?           @unique @db.Uuid
+  estado_fiscal        EstadoFiscal      @default(PENDIENTE)
+  cufe                 String?           @unique @db.VarChar(128)
+  fecha_contable       DateTime          @db.Date
+  creado_en            DateTime          @default(now()) @db.Timestamptz(3)
+
+  consecutivo       Consecutivo?          @relation(fields: [consecutivo_id], references: [id])
+  factura           Factura               @relation(fields: [factura_id], references: [id])
+  solicitada_por    Usuario               @relation("NcSolicitante", fields: [solicitada_por_id], references: [id])
+  inspeccionada_por Usuario?              @relation("NcInspector", fields: [inspeccionada_por_id], references: [id])
+  aprobada_por      Usuario?              @relation("NcAprobador", fields: [aprobada_por_id], references: [id])
+  aprobacion        AprobacionSupervisor? @relation(fields: [aprobacion_id], references: [id])
+
+  // — relaciones inversas —
+  liquidacion_comision_detalles LiquidacionComisionDetalle[]
+  movimiento_custodias          MovimientoCustodia[]
+  nota_credito_lineas           NotaCreditoLinea[]
+  saldo_favor                   SaldoFavor?
+
+  @@unique([prefijo, numero])
+  @@index([factura_id])
+  @@map("nota_credito")
+  @@schema("public")
+}
+
+model NotaCreditoLinea {
+  id                 String                      @id @default(uuid(7)) @db.Uuid
+  nota_credito_id    String                      @db.Uuid
+  factura_linea_id   String                      @db.Uuid
+  cantidad_base      Decimal                     @db.Decimal(18, 4)
+  precio_unitario    Decimal                     @db.Decimal(18, 6) /// CB-06: recálculo a lista si kit parcial
+  valor_impuesto     Decimal                     @default(0) @db.Decimal(18, 2)
+  total              Decimal                     @db.Decimal(18, 2)
+  destino_inventario DestinoInventarioDevolucion @default(NO_APLICA)
+
+  nota_credito  NotaCredito  @relation(fields: [nota_credito_id], references: [id])
+  factura_linea FacturaLinea @relation(fields: [factura_linea_id], references: [id])
+
+  @@map("nota_credito_linea")
+  @@schema("public")
+}
+
+model OrdenAlistamiento {
+  id            String             @id @default(uuid(7)) @db.Uuid
+  numero        String             @unique @db.VarChar(30)
+  factura_id    String             @db.Uuid
+  bodega_id     String             @db.Uuid
+  estado        EstadoAlistamiento @default(PENDIENTE)
+  asignado_a_id String?            @db.Uuid
+  iniciado_en   DateTime?          @db.Timestamptz(3)
+  finalizado_en DateTime?          @db.Timestamptz(3)
+  creado_en     DateTime           @default(now()) @db.Timestamptz(3)
+
+  factura    Factura  @relation(fields: [factura_id], references: [id])
+  bodega     Bodega   @relation(fields: [bodega_id], references: [id])
+  asignado_a Usuario? @relation(fields: [asignado_a_id], references: [id])
+
+  // — relaciones inversas —
+  orden_alistamiento_lineas OrdenAlistamientoLinea[]
+  orden_salidas             OrdenSalida[]
+
+  @@index([bodega_id, estado])
+  @@map("orden_alistamiento")
+  @@schema("public")
+}
+
+model OrdenAlistamientoLinea {
+  id                      String  @id @default(uuid(7)) @db.Uuid
+  orden_id                String  @db.Uuid
+  factura_linea_id        String  @db.Uuid
+  producto_id             String  @db.Uuid
+  ubicacion_id            String? @db.Uuid
+  cantidad_base           Decimal @db.Decimal(18, 4)
+  cantidad_alistada_base  Decimal @default(0) @db.Decimal(18, 4)
+  faltante_reportado_base Decimal @default(0) @db.Decimal(18, 4) /// CB-02
+
+  orden         OrdenAlistamiento @relation(fields: [orden_id], references: [id])
+  factura_linea FacturaLinea      @relation(fields: [factura_linea_id], references: [id])
+  producto      Producto          @relation(fields: [producto_id], references: [id])
+  ubicacion     Ubicacion?        @relation(fields: [ubicacion_id], references: [id])
+
+  @@map("orden_alistamiento_linea")
+  @@schema("public")
+}
+
+/// RF-15: vale de retiro parcial contra saldo en custodia
+model ValeRetiro {
+  id                    String   @id @default(uuid(7)) @db.Uuid
+  numero                String   @unique @db.VarChar(30)
+  factura_id            String   @db.Uuid
+  persona_autorizada_id String   @db.Uuid
+  firma_url             String?  @db.VarChar(500)
+  emitido_por_id        String   @db.Uuid
+  creado_en             DateTime @default(now()) @db.Timestamptz(3)
+
+  factura            Factura           @relation(fields: [factura_id], references: [id])
+  persona_autorizada PersonaAutorizada @relation(fields: [persona_autorizada_id], references: [id])
+  emitido_por        Usuario           @relation(fields: [emitido_por_id], references: [id])
+
+  // — relaciones inversas —
+  movimiento_custodias MovimientoCustodia[]
+  orden_salida         OrdenSalida?
+
+  @@map("vale_retiro")
+  @@schema("public")
+}
+
+model Ruta {
+  id               String     @id @default(uuid(7)) @db.Uuid
+  numero           String     @unique @db.VarChar(30)
+  fecha            DateTime   @db.Date
+  zona_id          String?    @db.Uuid
+  vehiculo_id      String     @db.Uuid
+  conductor_id     String     @db.Uuid
+  estado           EstadoRuta @default(PLANEADA)
+  peso_total_kg    Decimal    @default(0) @db.Decimal(12, 2)
+  volumen_total_m3 Decimal    @default(0) @db.Decimal(12, 3)
+  creada_por_id    String     @db.Uuid
+  creado_en        DateTime   @default(now()) @db.Timestamptz(3)
+
+  zona       Zona?    @relation(fields: [zona_id], references: [id])
+  vehiculo   Vehiculo @relation(fields: [vehiculo_id], references: [id])
+  conductor  Usuario  @relation("RutaConductor", fields: [conductor_id], references: [id])
+  creada_por Usuario  @relation("RutaCreador", fields: [creada_por_id], references: [id])
+
+  // — relaciones inversas —
+  liquidacion_flete LiquidacionFlete?
+  orden_salidas     OrdenSalida[]
+
+  @@index([fecha, estado])
+  @@map("ruta")
+  @@schema("public")
+}
+
+/// Orden de salida con QR de un solo uso validado en portería (RF-16, CB-07 barrera 3)
+model OrdenSalida {
+  id                    String            @id @default(uuid(7)) @db.Uuid
+  numero                String            @unique @db.VarChar(30)
+  tipo                  TipoOrdenSalida
+  factura_id            String            @db.Uuid
+  vale_retiro_id        String?           @unique @db.Uuid
+  orden_alistamiento_id String?           @db.Uuid
+  ruta_id               String?           @db.Uuid
+  direccion_id          String?           @db.Uuid
+  estado                EstadoOrdenSalida @default(PENDIENTE_ALISTAMIENTO)
+  qr_token_hash         String            @unique @db.VarChar(64) /// sha256 del token HMAC; el token nunca se guarda
+  porteria_escaneado_en DateTime?         @db.Timestamptz(3)
+  porteria_usuario_id   String?           @db.Uuid
+  peso_kg               Decimal           @default(0) @db.Decimal(12, 2)
+  volumen_m3            Decimal           @default(0) @db.Decimal(12, 3)
+  valor_flete           Decimal           @default(0) @db.Decimal(18, 2)
+  creado_en             DateTime          @default(now()) @db.Timestamptz(3)
+  actualizado_en        DateTime          @updatedAt @db.Timestamptz(3)
+
+  factura            Factura            @relation(fields: [factura_id], references: [id])
+  vale_retiro        ValeRetiro?        @relation(fields: [vale_retiro_id], references: [id])
+  orden_alistamiento OrdenAlistamiento? @relation(fields: [orden_alistamiento_id], references: [id])
+  ruta               Ruta?              @relation(fields: [ruta_id], references: [id])
+  direccion          ClienteDireccion?  @relation(fields: [direccion_id], references: [id])
+  porteria_usuario   Usuario?           @relation(fields: [porteria_usuario_id], references: [id])
+
+  // — relaciones inversas —
+  orden_salida_lineas OrdenSalidaLinea[]
+  prueba_entrega      PruebaEntrega?
+  series              Serie[]
+
+  @@index([estado])
+  @@index([ruta_id])
+  @@map("orden_salida")
+  @@schema("public")
+}
+
+model OrdenSalidaLinea {
+  id                      String   @id @default(uuid(7)) @db.Uuid
+  orden_salida_id         String   @db.Uuid
+  factura_linea_id        String   @db.Uuid
+  cantidad_base           Decimal  @db.Decimal(18, 4)
+  cantidad_entregada_base Decimal? @db.Decimal(18, 4)
+
+  orden_salida  OrdenSalida  @relation(fields: [orden_salida_id], references: [id])
+  factura_linea FacturaLinea @relation(fields: [factura_linea_id], references: [id])
+
+  @@map("orden_salida_linea")
+  @@schema("public")
+}
+
+model PruebaEntrega {
+  id                     String            @id @default(uuid(7)) @db.Uuid
+  orden_salida_id        String            @unique @db.Uuid
+  resultado              EstadoOrdenSalida /// ENTREGADO | ENTREGA_PARCIAL | RECHAZADO
+  recibido_por_nombre    String            @db.VarChar(150)
+  recibido_por_documento String?           @db.VarChar(20)
+  firma_url              String            @db.VarChar(500)
+  foto_url               String?           @db.VarChar(500)
+  latitud                Decimal?          @db.Decimal(9, 6)
+  longitud               Decimal?          @db.Decimal(9, 6)
+  observacion            String?
+  registrado_por_id      String            @db.Uuid
+  capturado_en           DateTime          @db.Timestamptz(3) /// hora del dispositivo (puede ser offline)
+  creado_en              DateTime          @default(now()) @db.Timestamptz(3)
+
+  orden_salida   OrdenSalida @relation(fields: [orden_salida_id], references: [id])
+  registrado_por Usuario     @relation(fields: [registrado_por_id], references: [id])
+
+  @@map("prueba_entrega")
+  @@schema("public")
+}
+
+model LiquidacionFlete {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  ruta_id          String          @unique @db.Uuid
+  transportador_id String?         @db.Uuid
+  valor            Decimal         @db.Decimal(18, 2)
+  estado           EstadoAprobable @default(PENDIENTE)
+  aprobado_por_id  String?         @db.Uuid
+  creado_en        DateTime        @default(now()) @db.Timestamptz(3)
+
+  ruta          Ruta     @relation(fields: [ruta_id], references: [id])
+  transportador Tercero? @relation(fields: [transportador_id], references: [id])
+  aprobado_por  Usuario? @relation(fields: [aprobado_por_id], references: [id])
+
+  @@map("liquidacion_flete")
+  @@schema("public")
+}
+
+// =============================================================================
+// MÓDULO 4 · CAJA Y TESORERÍA  (RF-18 .. RF-21)
+// =============================================================================
+
+/// Un turno abierto por terminal y por cajero: columnas *_abierto_id = id mientras está abierto, NULL al cerrar (UNIQUE).
+model TurnoCaja {
+  id                    String          @id @default(uuid(7)) @db.Uuid
+  terminal_id           String          @db.Uuid
+  cajero_id             String          @db.Uuid
+  sucursal_id           String          @db.Uuid
+  base_inicial          Decimal         @db.Decimal(18, 2)
+  base_entregada_por_id String          @db.Uuid
+  estado                EstadoTurnoCaja @default(ABIERTO)
+  terminal_abierto_id   String?         @unique @db.Uuid
+  cajero_abierto_id     String?         @unique @db.Uuid
+  abierto_en            DateTime        @default(now()) @db.Timestamptz(3)
+  cerrado_en            DateTime?       @db.Timestamptz(3)
+
+  terminal           Terminal @relation(fields: [terminal_id], references: [id])
+  cajero             Usuario  @relation("TurnoCajero", fields: [cajero_id], references: [id])
+  sucursal           Sucursal @relation(fields: [sucursal_id], references: [id])
+  base_entregada_por Usuario  @relation("TurnoBaseEntrega", fields: [base_entregada_por_id], references: [id])
+
+  // — relaciones inversas —
+  arqueo_caja     ArqueoCaja?
+  evento_cajons   EventoCajon[]
+  evento_carritos EventoCarrito[]
+  facturas        Factura[]
+  pagos           Pago[]
+  recibo_cajas    ReciboCaja[]
+  sangrias        Sangria[]
+
+  @@index([cajero_id, abierto_en])
+  @@map("turno_caja")
+  @@schema("public")
+}
+
+/// Comprobante de transferencia único: evita reutilizar una misma referencia (RF-18)
+model ReferenciaTransferencia {
+  banco_origen  String   @db.VarChar(60)
+  referencia    String   @db.VarChar(60)
+  registrado_en DateTime @default(now()) @db.Timestamptz(3)
+
+  // — relaciones inversas —
+  pago Pago?
+
+  @@id([banco_origen, referencia])
+  @@map("referencia_transferencia")
+  @@schema("public")
+}
+
+model Pago {
+  id                  String                 @id @default(uuid(7)) @db.Uuid
+  turno_caja_id       String?                @db.Uuid
+  factura_id          String?                @db.Uuid
+  recibo_caja_id      String?                @db.Uuid
+  medio               MedioPago
+  valor               Decimal                @db.Decimal(18, 2)
+  valor_recibido      Decimal?               @db.Decimal(18, 2) /// efectivo entregado por el cliente
+  cambio              Decimal                @default(0) @db.Decimal(18, 2)
+  banco_origen        String?                @db.VarChar(60)
+  referencia          String?                @db.VarChar(60)
+  numero_aprobacion   String?                @db.VarChar(40) /// voucher datáfono
+  saldo_favor_id      String?                @db.Uuid
+  estado_confirmacion EstadoConfirmacionPago @default(NO_REQUIERE)
+  confirmado_por_id   String?                @db.Uuid
+  fecha_contable      DateTime               @db.Date
+  creado_en           DateTime               @default(now()) @db.Timestamptz(3)
+
+  turno_caja     TurnoCaja?               @relation(fields: [turno_caja_id], references: [id])
+  factura        Factura?                 @relation(fields: [factura_id], references: [id])
+  recibo_caja    ReciboCaja?              @relation(fields: [recibo_caja_id], references: [id])
+  saldo_favor    SaldoFavor?              @relation(fields: [saldo_favor_id], references: [id])
+  confirmado_por Usuario?                 @relation(fields: [confirmado_por_id], references: [id])
+  transferencia  ReferenciaTransferencia? @relation(fields: [banco_origen, referencia], references: [banco_origen, referencia])
+
+  @@unique([banco_origen, referencia])
+  @@index([turno_caja_id, medio])
+  @@index([factura_id])
+  @@map("pago")
+  @@schema("public")
+}
+
+/// RF-19: sangría con doble firma. CHECK: entregado_por ≠ recibido_por
+model Sangria {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  numero           String         @unique @db.VarChar(30)
+  turno_caja_id    String         @db.Uuid
+  valor            Decimal        @db.Decimal(18, 2)
+  denominaciones   Json /// { "100000": 3, "50000": 10, … }
+  destino          DestinoSangria
+  entregado_por_id String         @db.Uuid
+  recibido_por_id  String         @db.Uuid
+  fecha_contable   DateTime       @db.Date
+  creado_en        DateTime       @default(now()) @db.Timestamptz(3)
+
+  turno_caja    TurnoCaja @relation(fields: [turno_caja_id], references: [id])
+  entregado_por Usuario   @relation("SangriaEntrega", fields: [entregado_por_id], references: [id])
+  recibido_por  Usuario   @relation("SangriaRecibe", fields: [recibido_por_id], references: [id])
+
+  @@map("sangria")
+  @@schema("public")
+}
+
+/// RF-20 Arqueo ciego. Los campos teorico_* se calculan SOLO tras confirmar; inmutable después.
+model ArqueoCaja {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  turno_caja_id     String   @unique @db.Uuid
+  denominaciones    Json /// conteo declarado por denominación
+  confirmado_por_id String   @db.Uuid
+  confirmado_en     DateTime @default(now()) @db.Timestamptz(3)
+  total_declarado   Decimal  @db.Decimal(18, 2)
+  total_teorico     Decimal  @db.Decimal(18, 2)
+  diferencia_total  Decimal  @db.Decimal(18, 2)
+  tolerancia        Decimal  @db.Decimal(18, 2)
+  dentro_tolerancia Boolean
+  observacion       String?
+
+  turno_caja     TurnoCaja @relation(fields: [turno_caja_id], references: [id])
+  confirmado_por Usuario   @relation(fields: [confirmado_por_id], references: [id])
+
+  // — relaciones inversas —
+  arqueo_detalles ArqueoDetalle[]
+
+  @@map("arqueo_caja")
+  @@schema("public")
+}
+
+model ArqueoDetalle {
+  arqueo_id  String    @db.Uuid
+  medio      MedioPago
+  declarado  Decimal   @db.Decimal(18, 2)
+  teorico    Decimal   @db.Decimal(18, 2)
+  diferencia Decimal   @db.Decimal(18, 2)
+
+  arqueo ArqueoCaja @relation(fields: [arqueo_id], references: [id])
+
+  @@id([arqueo_id, medio])
+  @@map("arqueo_detalle")
+  @@schema("public")
+}
+
+model ReciboCaja {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  numero            String         @unique @db.VarChar(30)
+  tipo              TipoReciboCaja
+  cliente_id        String         @db.Uuid
+  turno_caja_id     String?        @db.Uuid
+  total             Decimal        @db.Decimal(18, 2)
+  retenciones       Decimal        @default(0) @db.Decimal(18, 2)
+  registrado_por_id String         @db.Uuid
+  fecha_contable    DateTime       @db.Date
+  creado_en         DateTime       @default(now()) @db.Timestamptz(3)
+
+  cliente        Cliente    @relation(fields: [cliente_id], references: [id])
+  turno_caja     TurnoCaja? @relation(fields: [turno_caja_id], references: [id])
+  registrado_por Usuario    @relation(fields: [registrado_por_id], references: [id])
+
+  // — relaciones inversas —
+  aplicacion_recibos            AplicacionRecibo[]
+  liquidacion_comision_detalles LiquidacionComisionDetalle[]
+  pagos                         Pago[]
+  saldo_favor                   SaldoFavor?
+
+  @@map("recibo_caja")
+  @@schema("public")
+}
+
+model SaldoFavor {
+  id              String           @id @default(uuid(7)) @db.Uuid
+  cliente_id      String           @db.Uuid
+  origen          OrigenSaldoFavor
+  nota_credito_id String?          @unique @db.Uuid
+  recibo_caja_id  String?          @unique @db.Uuid
+  valor_inicial   Decimal          @db.Decimal(18, 2)
+  saldo           Decimal          @db.Decimal(18, 2)
+  creado_en       DateTime         @default(now()) @db.Timestamptz(3)
+
+  cliente      Cliente      @relation(fields: [cliente_id], references: [id])
+  nota_credito NotaCredito? @relation(fields: [nota_credito_id], references: [id])
+  recibo_caja  ReciboCaja?  @relation(fields: [recibo_caja_id], references: [id])
+
+  // — relaciones inversas —
+  pagos Pago[]
+
+  @@index([cliente_id])
+  @@map("saldo_favor")
+  @@schema("public")
+}
+
+// =============================================================================
+// MÓDULO 5 · CARTERA, CxP, GASTOS Y FLUJO  (RF-22 .. RF-24)
+// =============================================================================
+
+model CuentaPorCobrar {
+  id                String        @id @default(uuid(7)) @db.Uuid
+  factura_id        String        @unique @db.Uuid
+  cliente_id        String        @db.Uuid
+  valor_original    Decimal       @db.Decimal(18, 2)
+  saldo             Decimal       @db.Decimal(18, 2)
+  fecha_vencimiento DateTime      @db.Date
+  estado            EstadoCartera @default(VIGENTE)
+  actualizado_en    DateTime      @updatedAt @db.Timestamptz(3)
+
+  factura Factura @relation(fields: [factura_id], references: [id])
+  cliente Cliente @relation(fields: [cliente_id], references: [id])
+
+  // — relaciones inversas —
+  aplicacion_recibos AplicacionRecibo[]
+
+  @@index([cliente_id, estado])
+  @@index([fecha_vencimiento])
+  @@map("cuenta_por_cobrar")
+  @@schema("public")
+}
+
+model AplicacionRecibo {
+  id             String  @id @default(uuid(7)) @db.Uuid
+  recibo_caja_id String  @db.Uuid
+  cxc_id         String  @db.Uuid
+  valor          Decimal @db.Decimal(18, 2)
+  retencion      Decimal @default(0) @db.Decimal(18, 2)
+
+  recibo_caja ReciboCaja      @relation(fields: [recibo_caja_id], references: [id])
+  cxc         CuentaPorCobrar @relation(fields: [cxc_id], references: [id])
+
+  @@map("aplicacion_recibo")
+  @@schema("public")
+}
+
+model GestionCobro {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  cliente_id       String    @db.Uuid
+  nota             String
+  compromiso_fecha DateTime? @db.Date
+  compromiso_valor Decimal?  @db.Decimal(18, 2)
+  recordar_en      DateTime? @db.Timestamptz(3)
+  usuario_id       String    @db.Uuid
+  creado_en        DateTime  @default(now()) @db.Timestamptz(3)
+
+  cliente Cliente @relation(fields: [cliente_id], references: [id])
+  usuario Usuario @relation(fields: [usuario_id], references: [id])
+
+  @@map("gestion_cobro")
+  @@schema("public")
+}
+
+model CuentaBancaria {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  banco        String         @db.VarChar(60)
+  numero       String         @unique @db.VarChar(30)
+  tipo         String         @db.VarChar(20)
+  saldo_actual Decimal        @default(0) @db.Decimal(18, 2)
+  estado       EstadoRegistro @default(ACTIVO)
+
+  // — relaciones inversas —
+  gastos          Gasto[]
+  pago_proveedors PagoProveedor[]
+
+  @@map("cuenta_bancaria")
+  @@schema("public")
+}
+
+/// CxP: UNIQUE(proveedor, número) evita causar dos veces la misma factura
+model FacturaProveedor {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  proveedor_id      String    @db.Uuid
+  numero            String    @db.VarChar(40)
+  recepcion_id      String?   @db.Uuid
+  fecha_emision     DateTime  @db.Date
+  fecha_vencimiento DateTime  @db.Date
+  subtotal          Decimal   @db.Decimal(18, 2)
+  impuestos         Decimal   @db.Decimal(18, 2)
+  retenciones       Decimal   @default(0) @db.Decimal(18, 2)
+  total             Decimal   @db.Decimal(18, 2)
+  saldo             Decimal   @db.Decimal(18, 2)
+  pronto_pago_pct   Decimal   @default(0) @db.Decimal(5, 2)
+  pronto_pago_hasta DateTime? @db.Date
+  estado            EstadoCxp @default(PENDIENTE)
+  fecha_contable    DateTime  @db.Date
+  creado_en         DateTime  @default(now()) @db.Timestamptz(3)
+
+  proveedor Proveedor  @relation(fields: [proveedor_id], references: [id])
+  recepcion Recepcion? @relation(fields: [recepcion_id], references: [id])
+
+  // — relaciones inversas —
+  nota_credito_proveedors    NotaCreditoProveedor[]
+  pago_proveedor_aplicacions PagoProveedorAplicacion[]
+
+  @@unique([proveedor_id, numero])
+  @@index([fecha_vencimiento, estado])
+  @@map("factura_proveedor")
+  @@schema("public")
+}
+
+model NotaCreditoProveedor {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  proveedor_id         String   @db.Uuid
+  factura_proveedor_id String?  @db.Uuid
+  numero               String   @db.VarChar(40)
+  valor                Decimal  @db.Decimal(18, 2)
+  saldo                Decimal  @db.Decimal(18, 2)
+  motivo               String
+  fecha_contable       DateTime @db.Date
+  creado_en            DateTime @default(now()) @db.Timestamptz(3)
+
+  proveedor         Proveedor         @relation(fields: [proveedor_id], references: [id])
+  factura_proveedor FacturaProveedor? @relation(fields: [factura_proveedor_id], references: [id])
+
+  @@unique([proveedor_id, numero])
+  @@map("nota_credito_proveedor")
+  @@schema("public")
+}
+
+/// SoD: aprobado_por ≠ creado_por y ≠ creador del proveedor (trigger)
+model PagoProveedor {
+  id                 String              @id @default(uuid(7)) @db.Uuid
+  numero             String              @unique @db.VarChar(30)
+  proveedor_id       String              @db.Uuid
+  cuenta_bancaria_id String?             @db.Uuid
+  valor              Decimal             @db.Decimal(18, 2)
+  programado_para    DateTime            @db.Date
+  estado             EstadoPagoProveedor @default(PROGRAMADO)
+  creado_por_id      String              @db.Uuid
+  aprobado_por_id    String?             @db.Uuid
+  pagado_en          DateTime?           @db.Timestamptz(3)
+  fecha_contable     DateTime            @db.Date
+  creado_en          DateTime            @default(now()) @db.Timestamptz(3)
+
+  proveedor       Proveedor       @relation(fields: [proveedor_id], references: [id])
+  cuenta_bancaria CuentaBancaria? @relation(fields: [cuenta_bancaria_id], references: [id])
+  creado_por      Usuario         @relation("PagoProvCreador", fields: [creado_por_id], references: [id])
+  aprobado_por    Usuario?        @relation("PagoProvAprobador", fields: [aprobado_por_id], references: [id])
+
+  // — relaciones inversas —
+  pago_proveedor_aplicacions PagoProveedorAplicacion[]
+
+  @@map("pago_proveedor")
+  @@schema("public")
+}
+
+model PagoProveedorAplicacion {
+  id                    String  @id @default(uuid(7)) @db.Uuid
+  pago_proveedor_id     String  @db.Uuid
+  factura_proveedor_id  String  @db.Uuid
+  valor                 Decimal @db.Decimal(18, 2)
+  descuento_pronto_pago Decimal @default(0) @db.Decimal(18, 2)
+
+  pago_proveedor    PagoProveedor    @relation(fields: [pago_proveedor_id], references: [id])
+  factura_proveedor FacturaProveedor @relation(fields: [factura_proveedor_id], references: [id])
+
+  @@map("pago_proveedor_aplicacion")
+  @@schema("public")
+}
+
+model CategoriaGasto {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  codigo          String         @unique @db.VarChar(20)
+  nombre          String         @db.VarChar(80)
+  tipo            TipoGasto
+  cuenta_contable String?        @db.VarChar(20)
+  estado          EstadoRegistro @default(ACTIVO)
+
+  // — relaciones inversas —
+  gastos Gasto[]
+
+  @@map("categoria_gasto")
+  @@schema("public")
+}
+
+model CentroCosto {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  codigo      String         @unique @db.VarChar(20)
+  nombre      String         @db.VarChar(80)
+  sucursal_id String         @db.Uuid
+  estado      EstadoRegistro @default(ACTIVO)
+
+  sucursal Sucursal @relation(fields: [sucursal_id], references: [id])
+
+  // — relaciones inversas —
+  gastos Gasto[]
+
+  @@map("centro_costo")
+  @@schema("public")
+}
+
+/// CHECK: saldo entre 0 y monto_fondo
+model CajaMenor {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  sucursal_id    String         @db.Uuid
+  responsable_id String         @db.Uuid
+  monto_fondo    Decimal        @db.Decimal(18, 2)
+  saldo          Decimal        @db.Decimal(18, 2)
+  estado         EstadoRegistro @default(ACTIVO)
+
+  sucursal    Sucursal @relation(fields: [sucursal_id], references: [id])
+  responsable Usuario  @relation(fields: [responsable_id], references: [id])
+
+  // — relaciones inversas —
+  gastos                 Gasto[]
+  reposicion_caja_menors ReposicionCajaMenor[]
+
+  @@map("caja_menor")
+  @@schema("public")
+}
+
+model Gasto {
+  id                 String      @id @default(uuid(7)) @db.Uuid
+  numero             String      @unique @db.VarChar(30)
+  categoria_id       String      @db.Uuid
+  tercero_id         String      @db.Uuid
+  centro_costo_id    String      @db.Uuid
+  origen             OrigenGasto
+  caja_menor_id      String?     @db.Uuid
+  cuenta_bancaria_id String?     @db.Uuid
+  factura_numero     String      @db.VarChar(40)
+  subtotal           Decimal     @db.Decimal(18, 2)
+  impuestos          Decimal     @default(0) @db.Decimal(18, 2)
+  total              Decimal     @db.Decimal(18, 2)
+  soporte_url        String?     @db.VarChar(500)
+  descripcion        String?
+  registrado_por_id  String      @db.Uuid
+  fecha_contable     DateTime    @db.Date
+  creado_en          DateTime    @default(now()) @db.Timestamptz(3)
+
+  categoria       CategoriaGasto  @relation(fields: [categoria_id], references: [id])
+  tercero         Tercero         @relation(fields: [tercero_id], references: [id])
+  centro_costo    CentroCosto     @relation(fields: [centro_costo_id], references: [id])
+  caja_menor      CajaMenor?      @relation(fields: [caja_menor_id], references: [id])
+  cuenta_bancaria CuentaBancaria? @relation(fields: [cuenta_bancaria_id], references: [id])
+  registrado_por  Usuario         @relation(fields: [registrado_por_id], references: [id])
+
+  @@unique([tercero_id, factura_numero])
+  @@index([centro_costo_id, fecha_contable])
+  @@map("gasto")
+  @@schema("public")
+}
+
+model ReposicionCajaMenor {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  caja_menor_id   String          @db.Uuid
+  valor           Decimal         @db.Decimal(18, 2)
+  estado          EstadoAprobable @default(PENDIENTE)
+  aprobado_por_id String?         @db.Uuid
+  creado_en       DateTime        @default(now()) @db.Timestamptz(3)
+
+  caja_menor   CajaMenor @relation(fields: [caja_menor_id], references: [id])
+  aprobado_por Usuario?  @relation(fields: [aprobado_por_id], references: [id])
+
+  @@map("reposicion_caja_menor")
+  @@schema("public")
+}
+
+// =============================================================================
+// MÓDULO 6 · NÓMINA, ASISTENCIA Y COMISIONES  (RF-25 .. RF-27)
+// =============================================================================
+
+model Empleado {
+  id                    String             @id @default(uuid(7)) @db.Uuid
+  usuario_id            String?            @unique @db.Uuid
+  tipo_identificacion   TipoIdentificacion @default(CC)
+  numero_identificacion String             @unique @db.VarChar(20)
+  nombres               String             @db.VarChar(100)
+  apellidos             String             @db.VarChar(100)
+  cargo                 String             @db.VarChar(80)
+  sucursal_id           String             @db.Uuid
+  salario_base          Decimal            @db.Decimal(18, 2)
+  tipo_contrato         TipoContrato
+  fecha_ingreso         DateTime           @db.Date
+  fecha_retiro          DateTime?          @db.Date
+  cuenta_bancaria_enc   Bytes? /// AES-256-GCM
+  estado                EstadoRegistro     @default(ACTIVO)
+  creado_en             DateTime           @default(now()) @db.Timestamptz(3)
+
+  usuario  Usuario? @relation(fields: [usuario_id], references: [id])
+  sucursal Sucursal @relation(fields: [sucursal_id], references: [id])
+
+  // — relaciones inversas —
+  horario_empleados     HorarioEmpleado[]
+  liquidacion_comisions LiquidacionComision[]
+  marcacions            Marcacion[]
+  nomina_liquidacions   NominaLiquidacion[]
+  novedads              Novedad[]
+  prestamos             Prestamo[]
+
+  @@map("empleado")
+  @@schema("public")
+}
+
+model HorarioEmpleado {
+  id          String @id @default(uuid(7)) @db.Uuid
+  empleado_id String @db.Uuid
+  dia_semana  Int    @db.SmallInt
+  hora_inicio String @db.VarChar(5)
+  hora_fin    String @db.VarChar(5)
+
+  empleado Empleado @relation(fields: [empleado_id], references: [id], onDelete: Cascade)
+
+  @@unique([empleado_id, dia_semana])
+  @@map("horario_empleado")
+  @@schema("public")
+}
+
+model Marcacion {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  empleado_id String          @db.Uuid
+  tipo        TipoMarcacion
+  metodo      MetodoMarcacion
+  terminal_id String?         @db.Uuid
+  marcado_en  DateTime        @db.Timestamptz(3)
+
+  empleado Empleado  @relation(fields: [empleado_id], references: [id])
+  terminal Terminal? @relation(fields: [terminal_id], references: [id])
+
+  @@index([empleado_id, marcado_en])
+  @@map("marcacion")
+  @@schema("public")
+}
+
+model Novedad {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  empleado_id     String          @db.Uuid
+  tipo            TipoNovedad
+  desde           DateTime        @db.Date
+  hasta           DateTime        @db.Date
+  soporte_url     String?         @db.VarChar(500)
+  estado          EstadoAprobable @default(PENDIENTE)
+  aprobado_por_id String?         @db.Uuid
+  creado_en       DateTime        @default(now()) @db.Timestamptz(3)
+
+  empleado     Empleado @relation(fields: [empleado_id], references: [id])
+  aprobado_por Usuario? @relation(fields: [aprobado_por_id], references: [id])
+
+  @@map("novedad")
+  @@schema("public")
+}
+
+model ReglaComision {
+  id            String            @id @default(uuid(7)) @db.Uuid
+  nombre        String            @db.VarChar(80)
+  tipo          TipoReglaComision
+  base          BaseComision
+  parametros    Json /// tramos, % por margen, % por línea…
+  vigente_desde DateTime          @db.Date
+  vigente_hasta DateTime?         @db.Date
+  estado        EstadoRegistro    @default(ACTIVO)
+
+  // — relaciones inversas —
+  liquidacion_comisions LiquidacionComision[]
+
+  @@map("regla_comision")
+  @@schema("public")
+}
+
+model PeriodoNomina {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  desde          DateTime      @db.Date
+  hasta          DateTime      @db.Date
+  estado         EstadoPeriodo @default(ABIERTO)
+  cerrado_por_id String?       @db.Uuid
+  cerrado_en     DateTime?     @db.Timestamptz(3)
+
+  cerrado_por Usuario? @relation(fields: [cerrado_por_id], references: [id])
+
+  // — relaciones inversas —
+  liquidacion_comisions LiquidacionComision[]
+  nomina_liquidacions   NominaLiquidacion[]
+
+  @@unique([desde, hasta])
+  @@map("periodo_nomina")
+  @@schema("public")
+}
+
+model LiquidacionComision {
+  id                String          @id @default(uuid(7)) @db.Uuid
+  periodo_nomina_id String          @db.Uuid
+  empleado_id       String          @db.Uuid
+  regla_id          String          @db.Uuid
+  total             Decimal         @db.Decimal(18, 2)
+  estado            EstadoAprobable @default(PENDIENTE)
+  creado_en         DateTime        @default(now()) @db.Timestamptz(3)
+
+  periodo_nomina PeriodoNomina @relation(fields: [periodo_nomina_id], references: [id])
+  empleado       Empleado      @relation(fields: [empleado_id], references: [id])
+  regla          ReglaComision @relation(fields: [regla_id], references: [id])
+
+  // — relaciones inversas —
+  liquidacion_comision_detalles LiquidacionComisionDetalle[]
+
+  @@unique([periodo_nomina_id, empleado_id, regla_id])
+  @@map("liquidacion_comision")
+  @@schema("public")
+}
+
+/// Trazabilidad factura por factura (RF-26). Valor negativo para NC del periodo.
+model LiquidacionComisionDetalle {
+  id              String  @id @default(uuid(7)) @db.Uuid
+  liquidacion_id  String  @db.Uuid
+  factura_id      String? @db.Uuid
+  nota_credito_id String? @db.Uuid
+  recibo_caja_id  String? @db.Uuid
+  base            Decimal @db.Decimal(18, 2)
+  porcentaje      Decimal @db.Decimal(7, 4)
+  valor           Decimal @db.Decimal(18, 2)
+
+  liquidacion  LiquidacionComision @relation(fields: [liquidacion_id], references: [id])
+  factura      Factura?            @relation(fields: [factura_id], references: [id])
+  nota_credito NotaCredito?        @relation(fields: [nota_credito_id], references: [id])
+  recibo_caja  ReciboCaja?         @relation(fields: [recibo_caja_id], references: [id])
+
+  @@map("liquidacion_comision_detalle")
+  @@schema("public")
+}
+
+model Prestamo {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  empleado_id     String         @db.Uuid
+  monto           Decimal        @db.Decimal(18, 2)
+  numero_cuotas   Int            @db.SmallInt
+  valor_cuota     Decimal        @db.Decimal(18, 2)
+  saldo           Decimal        @db.Decimal(18, 2)
+  motivo          String?
+  aprobado_por_id String         @db.Uuid
+  estado          EstadoRegistro @default(ACTIVO)
+  creado_en       DateTime       @default(now()) @db.Timestamptz(3)
+
+  empleado     Empleado @relation(fields: [empleado_id], references: [id])
+  aprobado_por Usuario  @relation(fields: [aprobado_por_id], references: [id])
+
+  // — relaciones inversas —
+  nomina_conceptos NominaConcepto[]
+
+  @@map("prestamo")
+  @@schema("public")
+}
+
+model NominaLiquidacion {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  periodo_nomina_id String   @db.Uuid
+  empleado_id       String   @db.Uuid
+  total_devengado   Decimal  @db.Decimal(18, 2)
+  total_deducciones Decimal  @db.Decimal(18, 2)
+  neto              Decimal  @db.Decimal(18, 2)
+  desprendible_url  String?  @db.VarChar(500)
+  creado_en         DateTime @default(now()) @db.Timestamptz(3)
+
+  periodo_nomina PeriodoNomina @relation(fields: [periodo_nomina_id], references: [id])
+  empleado       Empleado      @relation(fields: [empleado_id], references: [id])
+
+  // — relaciones inversas —
+  nomina_conceptos NominaConcepto[]
+
+  @@unique([periodo_nomina_id, empleado_id])
+  @@map("nomina_liquidacion")
+  @@schema("public")
+}
+
+model NominaConcepto {
+  id             String             @id @default(uuid(7)) @db.Uuid
+  liquidacion_id String             @db.Uuid
+  tipo           TipoConceptoNomina
+  codigo         String             @db.VarChar(30) /// SALARIO, HE_DIURNA, RECARGO_DOMINICAL, SALUD, PENSION, PRESTAMO, FALTANTE_CAJA…
+  descripcion    String             @db.VarChar(120)
+  cantidad       Decimal            @default(0) @db.Decimal(10, 2)
+  valor          Decimal            @db.Decimal(18, 2)
+  prestamo_id    String?            @db.Uuid
+
+  liquidacion NominaLiquidacion @relation(fields: [liquidacion_id], references: [id])
+  prestamo    Prestamo?         @relation(fields: [prestamo_id], references: [id])
+
+  @@map("nomina_concepto")
+  @@schema("public")
+}
+
+// =============================================================================
+// MÓDULO 7 · BI, AUDITORÍA Y CIERRE  (RF-28 .. RF-31)
+// =============================================================================
+
+/// RF-31: un trigger rechaza movimientos con fecha_contable en periodo CERRADO
+model PeriodoContable {
+  anio           Int           @db.SmallInt
+  mes            Int           @db.SmallInt
+  estado         EstadoPeriodo @default(ABIERTO)
+  cerrado_por_id String?       @db.Uuid
+  cerrado_en     DateTime?     @db.Timestamptz(3)
+
+  cerrado_por Usuario? @relation(fields: [cerrado_por_id], references: [id])
+
+  @@id([anio, mes])
+  @@map("periodo_contable")
+  @@schema("public")
+}
+
+model PresupuestoVenta {
+  id           String  @id @default(uuid(7)) @db.Uuid
+  sucursal_id  String  @db.Uuid
+  categoria_id String? @db.Uuid
+  periodo      Int /// AAAAMM
+  valor        Decimal @db.Decimal(18, 2)
+
+  sucursal  Sucursal   @relation(fields: [sucursal_id], references: [id])
+  categoria Categoria? @relation(fields: [categoria_id], references: [id])
+
+  @@unique([sucursal_id, categoria_id, periodo])
+  @@map("presupuesto_venta")
+  @@schema("public")
+}
+
+model AlertaAntifraude {
+  id                String          @id @default(uuid(7)) @db.Uuid
+  tipo              String          @db.VarChar(60) /// ITEMS_ELIMINADOS, ANULACIONES, DESCUENTOS_RECURRENTES, AJUSTES_NEGATIVOS, CAJON_ANOMALO, DESCUADRE_CAJA, MERMA_EXCEDIDA…
+  severidad         SeveridadAlerta
+  usuario_sujeto_id String?         @db.Uuid
+  sucursal_id       String?         @db.Uuid
+  detalle           Json
+  estado            EstadoAlerta    @default(ABIERTA)
+  revisada_por_id   String?         @db.Uuid
+  revisada_en       DateTime?       @db.Timestamptz(3)
+  creado_en         DateTime        @default(now()) @db.Timestamptz(3)
+
+  usuario_sujeto Usuario?  @relation("AlertaSujeto", fields: [usuario_sujeto_id], references: [id])
+  revisada_por   Usuario?  @relation("AlertaRevisor", fields: [revisada_por_id], references: [id])
+  sucursal       Sucursal? @relation(fields: [sucursal_id], references: [id])
+
+  @@index([estado, creado_en])
+  @@map("alerta_antifraude")
+  @@schema("public")
+}
+
+model ExportacionContable {
+  anio            Int      @db.SmallInt
+  mes             Int      @db.SmallInt
+  tipo            String   @db.VarChar(40) /// LIBRO_VENTAS, LIBRO_COMPRAS, IVA, RETENCIONES, INVENTARIO_CORTE…
+  formato         String   @db.VarChar(10)
+  archivo_url     String   @db.VarChar(500)
+  sha256          String   @db.VarChar(64)
+  generado_por_id String   @db.Uuid
+  generado_en     DateTime @default(now()) @db.Timestamptz(3)
+
+  generado_por Usuario @relation(fields: [generado_por_id], references: [id])
+
+  @@id([anio, mes, tipo, formato])
+  @@map("exportacion_contable")
+  @@schema("public")
+}
+
+// -----------------------------------------------------------------------------
+// Infraestructura: outbox transaccional y cola de sincronización offline
+// -----------------------------------------------------------------------------
+
+model OutboxEvento {
+  id           BigInt    @id @default(autoincrement())
+  agregado     String    @db.VarChar(60)
+  agregado_id  String    @db.VarChar(60)
+  tipo_evento  String    @db.VarChar(80)
+  payload      Json
+  creado_en    DateTime  @default(now()) @db.Timestamptz(3)
+  procesado_en DateTime? @db.Timestamptz(3)
+  intentos     Int       @default(0)
+  ultimo_error String?
+
+  @@index([procesado_en, id])
+  @@map("outbox_evento")
+  @@schema("public")
+}
+
+/// CB-01: transacciones offline recibidas en orden estricto por terminal
+model SyncTransaccion {
+  id                 String     @id @default(uuid(7)) @db.Uuid
+  terminal_id        String     @db.Uuid
+  secuencia_terminal BigInt
+  offline_uuid       String     @unique @db.Uuid
+  tipo               String     @db.VarChar(40)
+  payload            Json
+  estado             EstadoSync @default(RECIBIDA)
+  conflicto          Json?
+  recibida_en        DateTime   @default(now()) @db.Timestamptz(3)
+  procesada_en       DateTime?  @db.Timestamptz(3)
+
+  terminal Terminal @relation(fields: [terminal_id], references: [id])
+
+  @@unique([terminal_id, secuencia_terminal])
+  @@map("sync_transaccion")
+  @@schema("public")
+}
+
+// -----------------------------------------------------------------------------
+// Esquema `audit` — bitácora append-only con cadena de hashes (RF-30)
+// -----------------------------------------------------------------------------
+
+model EventoAuditoria {
+  id             BigInt   @id @default(autoincrement())
+  secuencia      BigInt   @unique @default(0) /// asignada por trigger bajo bloqueo de cadena (el valor enviado se ignora)
+  ocurrido_en    DateTime @default(now()) @db.Timestamptz(6)
+  usuario_id     String?  @db.Uuid
+  terminal_id    String?  @db.Uuid
+  ip             String?  @db.Inet
+  modulo         String   @db.VarChar(40)
+  accion         String   @db.VarChar(60) /// CREAR, EDITAR, ANULAR, REIMPRIMIR, CAMBIO_PRECIO, APROBACION_PIN, LOGIN_FALLIDO…
+  entidad        String   @db.VarChar(60)
+  entidad_id     String?  @db.VarChar(60)
+  documento      String?  @db.VarChar(40)
+  valor_anterior Json?
+  valor_nuevo    Json?
+  aprobacion_id  String?  @db.Uuid
+  hash_anterior  String   @default("") @db.Char(64)
+  hash           String   @default("") @db.Char(64)
+
+  @@index([usuario_id, ocurrido_en])
+  @@index([entidad, entidad_id])
+  @@index([ocurrido_en])
+  @@map("evento")
+  @@schema("audit")
+}
+
+/// Cabeza de la cadena (una sola fila). Solo la modifica el trigger de inserción.
+model CadenaAuditoria {
+  id               Int    @id @default(1) @db.SmallInt
+  ultima_secuencia BigInt @default(0)
+  ultimo_hash      String @default("0000000000000000000000000000000000000000000000000000000000000000") @db.Char(64)
+
+  @@map("cadena")
+  @@schema("audit")
+}

@@ -1,0 +1,21 @@
+{
+  "name": "nohemi",
+  "private": true,
+  "description": "NoheMI — ERP + POS ferretero (monorepo)",
+  "packageManager": "pnpm@10.28.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "test:cov": "turbo run test:cov",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "db:generate": "pnpm --filter @nohemi/db generate",
+    "db:migrate": "pnpm --filter @nohemi/db migrate:deploy",
+    "db:test": "pnpm --filter @nohemi/db test"
+  },
+  "devDependencies": {
+    "turbo": "2.11.13",
+    "typescript": "5.9.3"
+  }
+}
