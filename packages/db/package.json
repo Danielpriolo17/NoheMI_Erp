@@ -1,0 +1,35 @@
+{
+  "name": "@nohemi/db",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "generate": "prisma generate",
+    "format": "prisma format",
+    "validate": "prisma validate",
+    "migrate:dev": "prisma migrate dev",
+    "migrate:deploy": "prisma migrate deploy",
+    "check-drift": "prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --exit-code",
+    "bootstrap:roles": "psql \"$DATABASE_ADMIN_URL\" -v ON_ERROR_STOP=1 -f sql/00_bootstrap_roles.sql",
+    "build": "prisma generate && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.spec.json",
+    "test": "jest --runInBand",
+    "test:cov": "jest --runInBand"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/jest": "30.0.0",
+    "@types/node": "22.20.7",
+    "@types/pg": "8.23.1",
+    "dotenv": "18.0.10",
+    "jest": "30.5.2",
+    "prisma": "7.10.1",
+    "ts-jest": "29.4.15",
+    "typescript": "5.9.3"
+  }
+}
