@@ -1,0 +1,10 @@
+{
+  "version": 1.1,
+  "atDirectives": [
+    { "name": "@theme", "description": "Define variables de tema en Tailwind CSS v4" },
+    { "name": "@plugin", "description": "Carga un plugin en Tailwind CSS v4" },
+    { "name": "@custom-variant", "description": "Define una variante personalizada en Tailwind CSS v4" },
+    { "name": "@utility", "description": "Define una utilidad personalizada en Tailwind CSS v4" },
+    { "name": "@source", "description": "Especifica archivos fuente para escaneo de clases" }
+  ]
+}

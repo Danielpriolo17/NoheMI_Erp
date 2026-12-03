@@ -1,0 +1,5 @@
+@import "tailwindcss";
+@import "@nohemi/ui/tokens.css";
+
+/* Tailwind v4 debe escanear también el Design System del monorepo */
+@source "../../../../packages/ui/src";

@@ -1,0 +1,23 @@
+{
+  "name": "@nohemi/domain-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Núcleo de dominio isomórfico (servidor NestJS + POS offline en navegador). Sin dependencias de infraestructura.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "jest",
+    "test:cov": "jest --coverage"
+  },
+  "dependencies": {
+    "decimal.js": "10.6.0"
+  },
+  "devDependencies": {
+    "@types/jest": "30.0.0",
+    "jest": "30.5.2",
+    "ts-jest": "29.4.15",
+    "typescript": "5.9.3"
+  }
+}
