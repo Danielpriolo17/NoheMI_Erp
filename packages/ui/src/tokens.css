@@ -1,0 +1,60 @@
+/* =============================================================================
+   NoheMI · Design Tokens — Enterprise DevTools Dark UI (Tailwind CSS v4)
+   Uso: clases como bg-nh-canvas, text-nh-muted, border-nh-border, w-sidebar…
+   ============================================================================= */
+
+@theme{
+  /* Superficies */
+  --color-nh-header: #0b214a;
+  --color-nh-sidebar: #0f1115;
+  --color-nh-canvas: #13161b;
+  --color-nh-surface: #1b1f27;
+  --color-nh-surface-hover: #222733;
+  --color-nh-active: #152842;
+
+  /* Bordes */
+  --color-nh-border: #262b36;
+  --color-nh-border-shell: #242933;
+
+  /* Acentos */
+  --color-nh-primary: #1d63ed;
+  --color-nh-primary-bright: #2496ed;
+  --color-nh-success: #10b981;
+  --color-nh-warning: #f59e0b;
+  --color-nh-danger: #ef4444;
+
+  /* Texto */
+  --color-nh-strong: #f3f4f6;
+  --color-nh-text: #d1d5db;
+  --color-nh-muted: #8b949e;
+
+  /* Tipografía (fuentes autoalojadas: el POS debe funcionar sin internet) */
+  --font-sans: "Inter Variable", "Roboto", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Code", Consolas, monospace;
+
+  /* Dimensiones del App Shell */
+  --spacing-header: 48px;
+  --spacing-statusbar: 28px;
+  --spacing-sidebar: 220px;
+  --spacing-row: 44px;
+
+  /* Breakpoints por rol: móvil ≥375 · tableta 768–1024 · POS/escritorio ≥1280 */
+  --breakpoint-xs: 23.4375rem;
+}
+/* stylelint-enable at-rule-no-unknown */
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+  body {
+    background-color: var(--color-nh-canvas);
+    color: var(--color-nh-text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-nh-primary-bright);
+    outline-offset: 2px;
+  }
+}
