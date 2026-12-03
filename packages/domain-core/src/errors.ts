@@ -21,7 +21,16 @@ export type CodigoError =
   | 'QR_UTILIZADO'
   | 'TRANSICION_INVALIDA'
   | 'AUDITORIA_INMUTABLE'
-  | 'REQUIERE_APROBACION';
+  |  'REQUIERE_APROBACION'
+  // Identidad y acceso (Módulo 1)
+  | 'CREDENCIALES_INVALIDAS'
+  | 'CUENTA_BLOQUEADA'
+  | 'FUERA_DE_HORARIO'
+  | 'SIN_ROLES'
+  | 'TERMINAL_INVALIDA'
+  | 'NO_AUTENTICADO'
+  | 'PROHIBIDO'
+  | 'ORIGEN_NO_PERMITIDO';
 
 export interface DomainError {
   readonly codigo: CodigoError;

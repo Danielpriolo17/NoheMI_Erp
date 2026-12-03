@@ -2,6 +2,8 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from './generated/prisma/client';
 
 export * from './generated/prisma/client';
+export { sembrarSeguridad, type OpcionesSemilla, type ResumenSemilla } from './semilla/seguridad';
+export * as MatrizRbac from './semilla/matriz-rbac';
 
 export interface OpcionesConexion {
   /** Cadena del rol de aplicación `nohemi_app` (NUNCA el rol propietario). */
