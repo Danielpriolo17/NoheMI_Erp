@@ -1,0 +1,15 @@
+import { Module } from '@nestjs/common';
+import { APP_FILTER } from '@nestjs/core';
+import { FiltroErrores } from './comun/errores/filtro-errores';
+import { ConfigModule } from './config/config.module';
+import { PrismaModule } from './infra/prisma/prisma.module';
+import { RedisModule } from './infra/redis/redis.module';
+import { AuditoriaModule } from './modulos/auditoria/auditoria.module';
+import { IdentidadModule } from './modulos/identidad/identidad.module';
+import { SaludModule } from './modulos/salud/salud.module';
+
+@Module({
+  imports: [ConfigModule, PrismaModule, RedisModule, AuditoriaModule, IdentidadModule, SaludModule],
+  providers: [{ provide: APP_FILTER, useClass: FiltroErrores }],
+})
+export class AppModule {}

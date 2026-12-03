@@ -8,7 +8,7 @@ export type Latencia = { estado: 'midiendo' } | { estado: 'ok'; ms: number } | {
  * Mide la latencia de ida y vuelta al backend cada `intervaloMs`.
  * En el Hito 1.3 este endpoint pasa a la API NestJS e incluye la latencia de PostgreSQL.
  */
-export function useLatencia(url = '/api/health', intervaloMs = 15000): Latencia {
+export function useLatencia(url = '/api/v1/salud', intervaloMs = 15000): Latencia {
   const [latencia, setLatencia] = useState<Latencia>({ estado: 'midiendo' });
 
   useEffect(() => {
