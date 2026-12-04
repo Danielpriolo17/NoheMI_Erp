@@ -30,7 +30,8 @@ export type CodigoError =
   | 'TERMINAL_INVALIDA'
   | 'NO_AUTENTICADO'
   | 'PROHIBIDO'
-  | 'ORIGEN_NO_PERMITIDO';
+  | 'ORIGEN_NO_PERMITIDO'
+  | 'CAMBIO_CLAVE_REQUERIDO';
 
 export interface DomainError {
   readonly codigo: CodigoError;

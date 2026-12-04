@@ -45,6 +45,7 @@ async function crearUsuario(roles: string[], extra: { estado?: 'ACTIVO' | 'BLOQU
       nombre_completo: `Prueba ${roles.join('+')}`,
       password_hash: await new Argon2Hasher().generar(CLAVE),
       estado: extra.estado ?? 'ACTIVO',
+      debe_cambiar_clave: false,
       usuario_rol_usuario: { create: ids.map((r) => ({ rol_id: r.id })) },
     },
   });

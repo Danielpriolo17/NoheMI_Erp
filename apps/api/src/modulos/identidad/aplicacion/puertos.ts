@@ -53,3 +53,17 @@ export interface Hasher {
 export const USUARIOS = Symbol('USUARIOS');
 export const SESIONES = Symbol('SESIONES');
 export const HASHER = Symbol('HASHER');
+
+
+// — Cambio de contraseña (Hito 1.3-B) —
+export interface ClaveRepositorio {
+  obtenerHashActual(usuarioId: string): Promise<{ username: string; passwordHash: string } | null>;
+  guardarNuevaClave(usuarioId: string, passwordHash: string, ahora: Date): Promise<void>;
+}
+
+export interface GeneradorHash {
+  generar(plano: string): Promise<string>;
+}
+
+export const CLAVES = Symbol('CLAVES');
+export const GENERADOR_HASH = Symbol('GENERADOR_HASH');
