@@ -67,14 +67,21 @@ describe('Validación y enmascaramiento', () => {
 });
 
 describe('Entorno', () => {
-  const base = { DATABASE_URL: 'postgresql://a@b/c', REDIS_URL: 'redis://x', ORIGENES_PERMITIDOS: 'http://localhost:3000, https://pos.ferre.co' };
+  const base = {
+    DATABASE_URL: 'postgresql://a@b/c',
+    REDIS_URL: 'redis://x',
+    ORIGENES_PERMITIDOS: 'http://localhost:3000, https://pos.ferre.co',
+    CLAVE_CIFRADO_SECRETOS: Buffer.alloc(32, 7).toString('base64'),
+  };
   it('valida y normaliza', () => {
     const e = cargarEntorno(base);
     expect(e.ORIGENES_PERMITIDOS).toEqual(['http://localhost:3000', 'https://pos.ferre.co']);
     expect(e.COOKIE_SEGURA).toBe(false);
+    expect(e.CLAVE_CIFRADO_SECRETOS.equals(Buffer.alloc(32, 7))).toBe(true);
   });
-  it('falla sin variables obligatorias y exige cookies seguras en producción', () => {
+  it('falla sin variables obligatorias, con clave de cifrado inválida y sin cookies seguras en producción', () => {
     expect(() => cargarEntorno({})).toThrow('Configuración inválida');
+    expect(() => cargarEntorno({ ...base, CLAVE_CIFRADO_SECRETOS: 'corta' })).toThrow('32 bytes');
     expect(() => cargarEntorno({ ...base, NODE_ENV: 'production' })).toThrow('COOKIE_SEGURA');
   });
 });
