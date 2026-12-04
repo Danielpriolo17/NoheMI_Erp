@@ -4,8 +4,9 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as Reac
 import { useRouter } from 'next/navigation';
 import { CornerDownLeft, Keyboard, type LucideIcon, Search } from 'lucide-react';
 import { cn, Kbd } from '@nohemi/ui';
-import { INICIO, MODULOS } from '@/config/navegation';
+import { INICIO } from '@/config/navegacion';
 import { etiquetaCombo } from '@/lib/atajos';
+import { useModulosPermitidos } from '@/lib/sesion/modulos';
 
 export type ModoPaleta = 'comandos' | 'atajos';
 
@@ -38,6 +39,7 @@ interface CommandPaletteProps {
 /** Paleta de comandos accesible (Ctrl+K / F2 / F1), 100 % operable con teclado. */
 export function CommandPalette({ modo, onCerrar }: CommandPaletteProps) {
   const router = useRouter();
+  const modulos = useModulosPermitidos();
   const [consulta, setConsulta] = useState('');
   const [activo, setActivo] = useState(0);
   const idLista = useId();
@@ -56,7 +58,7 @@ export function CommandPalette({ modo, onCerrar }: CommandPaletteProps) {
     };
     const navegacion: Comando[] = [
       { id: 'nav-inicio', grupo: 'Navegación', titulo: INICIO.titulo, icono: INICIO.icono, ejecutar: ir(INICIO.href) },
-      ...MODULOS.map<Comando>((m) => ({
+      ...modulos.map<Comando>((m) => ({
         id: `nav-${m.slug}`,
         grupo: 'Navegación',
         titulo: m.titulo,
@@ -68,7 +70,7 @@ export function CommandPalette({ modo, onCerrar }: CommandPaletteProps) {
     ];
     const atajos: Comando[] = ATAJOS.map((a, i) => ({ ...a, id: `atajo-${i}`, grupo: 'Atajos de teclado', icono: Keyboard }));
     return modo === 'atajos' ? atajos : [...navegacion, ...atajos];
-  }, [modo, onCerrar, router]);
+  }, [modo, modulos, onCerrar, router]);
 
   const filtrados = useMemo(() => {
     const q = normalizar(consulta.trim());

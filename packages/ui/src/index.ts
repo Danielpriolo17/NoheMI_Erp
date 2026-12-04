@@ -5,3 +5,6 @@ export { StatusDot, type EstadoPunto } from './components/StatusDot';
 export { Card } from './components/Card';
 export { KpiRow, type Kpi } from './components/KpiRow';
 export { IconButton } from './components/IconButton';
+export { Boton, type VarianteBoton } from './components/Boton';
+export { Campo } from './components/Campo';
+export { Alerta, type TonoAlerta } from './components/Alerta';
