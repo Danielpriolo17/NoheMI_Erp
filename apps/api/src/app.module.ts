@@ -5,11 +5,12 @@ import { ConfigModule } from './config/config.module';
 import { PrismaModule } from './infra/prisma/prisma.module';
 import { RedisModule } from './infra/redis/redis.module';
 import { AuditoriaModule } from './modulos/auditoria/auditoria.module';
+import { AutorizacionModule } from './modulos/autorizacion/autorizacion.module';
 import { IdentidadModule } from './modulos/identidad/identidad.module';
 import { SaludModule } from './modulos/salud/salud.module';
 
 @Module({
-  imports: [ConfigModule, PrismaModule, RedisModule, AuditoriaModule, IdentidadModule, SaludModule],
+  imports: [ConfigModule, PrismaModule, RedisModule, AuditoriaModule, IdentidadModule, AutorizacionModule, SaludModule],
   providers: [{ provide: APP_FILTER, useClass: FiltroErrores }],
 })
 export class AppModule {}

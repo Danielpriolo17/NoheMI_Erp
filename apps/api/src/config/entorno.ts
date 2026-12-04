@@ -15,8 +15,14 @@ export const EsquemaEntorno = z.object({
   COOKIE_SEGURA: booleano.default(false),
   SESION_INACTIVIDAD_MIN: z.coerce.number().int().min(1).max(60).default(15),
   SESION_MAXIMA_HORAS: z.coerce.number().int().min(1).max(24).default(12),
-  ZONA_HORARIA: z.string().default('America/Bogota'),
+    ZONA_HORARIA: z.string().default('America/Bogota'),
+  /** 32 bytes en Base64: cifra en reposo los secretos TOTP de los supervisores (AES-256-GCM). */
+  CLAVE_CIFRADO_SECRETOS: z
+    .string()
+    .refine((v) => Buffer.from(v, 'base64').length === 32, 'Debe ser Base64 de exactamente 32 bytes')
+    .transform((v) => Buffer.from(v, 'base64')),
 });
+
 export type Entorno = z.infer<typeof EsquemaEntorno>;
 
 export const ENTORNO = Symbol('ENTORNO');

@@ -31,7 +31,11 @@ export type CodigoError =
   | 'NO_AUTENTICADO'
   | 'PROHIBIDO'
   | 'ORIGEN_NO_PERMITIDO'
-  | 'CAMBIO_CLAVE_REQUERIDO';
+  | 'CAMBIO_CLAVE_REQUERIDO'
+  // Autorizaciones de supervisor (RF-01)
+  | 'AUTORIZACION_RECHAZADA'
+  | 'PIN_BLOQUEADO'
+  | 'APROBACION_INVALIDA';;
 
 export interface DomainError {
   readonly codigo: CodigoError;
