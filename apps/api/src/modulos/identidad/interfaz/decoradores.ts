@@ -32,3 +32,9 @@ declare module 'fastify' {
     tokenSesion?: string;
   }
 }
+
+
+export const META_CLAVE_TEMPORAL = 'nh:clave-temporal';
+
+/** Ruta disponible aunque el usuario aún deba cambiar su contraseña inicial (sesión, logout, cambio de clave). */
+export const PermitirClaveTemporal = () => SetMetadata(META_CLAVE_TEMPORAL, true);
