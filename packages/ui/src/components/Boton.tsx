@@ -25,7 +25,7 @@ export function Boton({ variante = 'primario', cargando = false, icono, children
       disabled={disabled || cargando}
       aria-busy={cargando || undefined}
       className={cn(
-        'inline-flex h-9 items-center justify-center gap-2 rounded-md px-4 text-[13px] font-semibold transition-colors',
+        'inline-flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md px-4 text-13px font-semibold transition-colors',
         'disabled:cursor-not-allowed disabled:opacity-50',
         VARIANTES[variante],
         className,

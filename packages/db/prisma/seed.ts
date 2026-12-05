@@ -1,10 +1,11 @@
 /**
- * Semilla del Módulo 1.  Uso:  pnpm --filter @nohemi/db seed
+ * Semilla del Módulo 1 (seguridad + estructura base).  Uso:  pnpm --filter @nohemi/db seed
  * Requiere SEED_ADMIN_PASSWORD (mín. 12 caracteres) en packages/db/.env
  */
 import 'dotenv/config';
 import { hash, argon2id } from 'argon2';
 import { crearPrismaClient } from '../src/index';
+import { sembrarEstructuraBase } from '../src/semilla/estructura';
 import { sembrarSeguridad } from '../src/semilla/seguridad';
 
 async function main(): Promise<void> {
@@ -23,6 +24,7 @@ async function main(): Promise<void> {
       },
     });
     console.log('Semilla de seguridad aplicada:', resumen);
+    console.log('Estructura base (sucursal y bodegas):', await sembrarEstructuraBase(prisma));
   } finally {
     await prisma.$disconnect();
   }
