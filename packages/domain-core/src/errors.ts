@@ -35,7 +35,14 @@ export type CodigoError =
   // Autorizaciones de supervisor (RF-01)
   | 'AUTORIZACION_RECHAZADA'
   | 'PIN_BLOQUEADO'
-  | 'APROBACION_INVALIDA';;
+  | 'APROBACION_INVALIDA'
+  // Parámetros fiscales y terminales (RF-03, RF-04)
+  | 'NO_ENCONTRADO'
+  | 'DUPLICADO'
+  | 'RANGO_SOLAPADO'
+  | 'SIN_NUMERACION'
+  | 'NUMERACION_AGOTADA'
+  | 'RESOLUCION_NO_VIGENTE';;
 
 export interface DomainError {
   readonly codigo: CodigoError;

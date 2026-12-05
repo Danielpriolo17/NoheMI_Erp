@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, KeyRound, LogOut, Monitor, UserRound } from 'lucide-react';
+import { ChevronDown, KeyRound, LogOut, Monitor, Smartphone, UserRound } from 'lucide-react';
 import { Badge } from '@nohemi/ui';
 import { useSesion, useSesionActiva } from '@/lib/sesion/SesionProvider';
 
@@ -82,6 +82,15 @@ export function SessionControl() {
             >
               <KeyRound size={15} aria-hidden /> Cambiar contraseña
             </Link>
+               {s.usuario.esSupervisor && (
+                <Link
+                  href="/pin-supervisor"
+                  role="menuitem"
+                  onClick={() => setAbierto(false)}
+                  className="flex h-9 items-center gap-2.5 rounded px-3 text-[13px] hover:bg-white/5 hover:text-nh-strong"
+                > <Smartphone size={15} aria-hidden /> PIN de supervisor
+              </Link>
+            )}
             <button
               type="button"
               role="menuitem"

@@ -11,8 +11,11 @@ type Props = { params: Promise<{ modulo: string }> };
 
 export const dynamicParams = false;
 
+/** Módulos que ya tienen su propia página (app/(app)/<slug>/page.tsx). */
+const CON_PAGINA_PROPIA = new Set(['seguridad']);
+
 export function generateStaticParams() {
-  return MODULOS.map((m) => ({ modulo: m.slug }));
+  return MODULOS.filter((m) => !CON_PAGINA_PROPIA.has(m.slug)).map((m) => ({ modulo: m.slug }));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

@@ -8,3 +8,4 @@ export { IconButton } from './components/IconButton';
 export { Boton, type VarianteBoton } from './components/Boton';
 export { Campo } from './components/Campo';
 export { Alerta, type TonoAlerta } from './components/Alerta';
+export { Dialogo } from './components/Dialogo';

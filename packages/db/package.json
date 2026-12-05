@@ -16,7 +16,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.spec.json",
     "test": "jest --runInBand",
     "test:cov": "jest --runInBand",
-    "seed": "tsx prisma/seed.ts"
+    "seed": "tsx prisma/seed.ts",
+    "usuarios:prueba": "tsx prisma/usuarios-prueba.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
