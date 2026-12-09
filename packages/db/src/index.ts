@@ -4,6 +4,7 @@ import { PrismaClient } from './generated/prisma/client';
 export * from './generated/prisma/client';
 export { sembrarSeguridad, type OpcionesSemilla, type ResumenSemilla } from './semilla/seguridad';
 export { sembrarEstructuraBase, type ResumenEstructura } from './semilla/estructura';
+export { IMPUESTOS_IVA, UNIDADES_BASE, sembrarCatalogoBase, type ResumenCatalogo } from './semilla/catalogo';
 export * as MatrizRbac from './semilla/matriz-rbac';
 
 export interface OpcionesConexion {

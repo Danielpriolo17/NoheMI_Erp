@@ -1,25 +1,32 @@
-import type { ButtonHTMLAttributes } from 'react';
+import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { cn } from '../cn';
 
-export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  label: string;
+interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  etiqueta: string;
+  children: ReactNode;
+  insignia?: number;
 }
 
-export function IconButton({ label, className, children, ...props }: IconButtonProps) {
+/** Botón compacto solo con icono; `insignia` muestra contador rojo (alertas). */
+export function IconButton({ etiqueta, children, insignia, className, type = 'button', ...props }: IconButtonProps) {
   return (
     <button
-      type="button"
-      aria-label={label}
-      title={label}
+      type={type}
+      aria-label={insignia ? `${etiqueta} (${insignia})` : etiqueta}
+      title={etiqueta}
       className={cn(
-        'inline-flex items-center justify-center rounded-md p-2 transition-colors',
-        'hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2',
-        'disabled:pointer-events-none disabled:opacity-50',
+        'relative inline-flex size-8 items-center justify-center rounded-md text-white/80',
+        'transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-40',
         className,
       )}
       {...props}
     >
       {children}
+      {insignia !== undefined && insignia > 0 && (
+        <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-nh-danger px-1 text-[10px] font-bold tabular-nums text-white">
+          {insignia > 99 ? '99+' : insignia}
+        </span>
+      )}
     </button>
   );
 }

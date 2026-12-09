@@ -1,10 +1,11 @@
 /**
- * Semilla del Módulo 1 (seguridad + estructura base).  Uso:  pnpm --filter @nohemi/db seed
+ * Semilla base: seguridad, estructura (sucursal y bodegas) y catálogo (unidades e IVA).  Uso:  pnpm --filter @nohemi/db seed
  * Requiere SEED_ADMIN_PASSWORD (mín. 12 caracteres) en packages/db/.env
  */
 import 'dotenv/config';
 import { hash, argon2id } from 'argon2';
 import { crearPrismaClient } from '../src/index';
+import { sembrarCatalogoBase } from '../src/semilla/catalogo';
 import { sembrarEstructuraBase } from '../src/semilla/estructura';
 import { sembrarSeguridad } from '../src/semilla/seguridad';
 
@@ -25,6 +26,7 @@ async function main(): Promise<void> {
     });
     console.log('Semilla de seguridad aplicada:', resumen);
     console.log('Estructura base (sucursal y bodegas):', await sembrarEstructuraBase(prisma));
+    console.log('Catálogo base (unidades de medida e IVA):', await sembrarCatalogoBase(prisma));
   } finally {
     await prisma.$disconnect();
   }
