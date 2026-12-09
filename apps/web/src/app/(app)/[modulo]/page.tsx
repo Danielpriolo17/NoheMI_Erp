@@ -12,7 +12,7 @@ type Props = { params: Promise<{ modulo: string }> };
 export const dynamicParams = false;
 
 /** Módulos que ya tienen su propia página (app/(app)/<slug>/page.tsx). */
-const CON_PAGINA_PROPIA = new Set(['seguridad']);
+const CON_PAGINA_PROPIA = new Set(['seguridad', 'inventario']);
 
 export function generateStaticParams() {
   return MODULOS.filter((m) => !CON_PAGINA_PROPIA.has(m.slug)).map((m) => ({ modulo: m.slug }));

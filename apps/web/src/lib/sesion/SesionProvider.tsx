@@ -1,7 +1,7 @@
 'use client';
 
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { type LoginSolicitud, SesionRespuesta } from '@nohemi/contracts';
+import { type AlcancePermiso, type LoginSolicitud, SesionRespuesta } from '@nohemi/contracts';
 import { EVENTO_SESION, ErrorApi, api } from '@/lib/api';
 import { actualizarTelemetria } from '@/lib/telemetria';
 
@@ -20,6 +20,8 @@ interface ContextoSesion {
   refrescar(): Promise<void>;
   marcarAnonimo(motivo: MotivoSalida): void;
   tienePermiso(codigo: string): boolean;
+  /** Alcance del permiso (PROPIO, SUCURSAL o GLOBAL); null si no lo tiene. */
+  alcance(codigo: string): AlcancePermiso | null;
 }
 
 const Contexto = createContext<ContextoSesion | null>(null);
@@ -82,6 +84,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
       refrescar,
       marcarAnonimo,
       tienePermiso: (codigo) => sesion.estado === 'autenticado' && codigo in sesion.sesion.permisos,
+      alcance: (codigo) => (sesion.estado === 'autenticado' ? (sesion.sesion.permisos[codigo] ?? null) : null),
     }),
     [sesion, iniciar, cerrar, refrescar, marcarAnonimo],
   );

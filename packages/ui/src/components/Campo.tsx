@@ -25,7 +25,7 @@ export function Campo({ etiqueta, error, ayuda, icono, className, ...props }: Ca
           aria-describedby={error || ayuda ? idDescripcion : undefined}
           className={cn(
             'h-10 w-full rounded-md border bg-nh-canvas px-3 text-sm text-nh-strong outline-none transition-colors',
-            'placeholder:text-nh-muted/70 focus:border-nh-primary-bright focus:ring-1 focus:ring-nh-primary-bright',
+            'placeholder:text-nh-muted/70 focus:border-nh-primary-bright focus:ring-1 focus:ring-nh-primary-bright disabled:cursor-not-allowed disabled:opacity-60',
             icono && 'pl-9',
             error ? 'border-nh-danger' : 'border-nh-border',
           )}
