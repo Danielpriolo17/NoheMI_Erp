@@ -59,6 +59,13 @@ const Medida = z
   .trim()
   .regex(/^\d{1,12}(\.\d{1,6})?$/, 'Número con hasta 6 decimales (use punto)');
 
+/** Cantidad de un componente por cada kit, en la unidad base del componente. */
+export const CantidadComponente = z
+  .string()
+  .trim()
+  .regex(/^\d{1,10}(\.\d{1,4})?$/, 'Cantidad con hasta 4 decimales (use punto)')
+  .refine((v) => Number(v) > 0, 'Debe ser mayor que cero');
+
 export const EstadoProducto = z.enum(['ACTIVO', 'INACTIVO', 'DESCONTINUADO']);
 export type EstadoProducto = z.infer<typeof EstadoProducto>;
 
@@ -162,6 +169,16 @@ export const PresentacionEntrada = z.object({
 });
 export type PresentacionEntrada = z.input<typeof PresentacionEntrada>;
 
+/** RF-07 · Componente de un kit: el kit no tiene existencias propias, descuenta las de sus componentes. */
+export const ComponenteKitEntrada = z.object({
+  productoId: z.uuid({ error: 'Seleccione el componente' }),
+  cantidad: CantidadComponente,
+});
+export type ComponenteKitEntrada = z.input<typeof ComponenteKitEntrada>;
+
+export const MIN_COMPONENTES_KIT = 2;
+export const MAX_COMPONENTES_KIT = 30;
+
 const DatosProducto = z.object({
   nombre: z.string().trim().min(3, 'Mínimo 3 caracteres').max(200),
   descripcion: z.string().trim().max(2000).nullable().default(null),
@@ -175,7 +192,34 @@ const DatosProducto = z.object({
   pesoKgBase: Medida.default('0'),
   volumenM3Base: Medida.default('0'),
   presentaciones: z.array(PresentacionEntrada).min(1).max(15, 'Máximo 15 presentaciones'),
+  /** Solo para kits (RF-07). */
+  componentes: z.array(ComponenteKitEntrada).max(MAX_COMPONENTES_KIT, `Máximo ${MAX_COMPONENTES_KIT} componentes`).default([]),
 });
+
+/**
+ * Reglas de los kits. `esKit` = null en la edición: el servidor conoce si el producto es kit
+ * y aplica allí el resto de reglas.
+ */
+function reglasKit(
+  d: { componentes: z.output<typeof ComponenteKitEntrada>[]; controlaSerie: boolean; presentaciones: z.output<typeof PresentacionEntrada>[] },
+  esKit: boolean | null,
+  ctx: z.RefinementCtx,
+) {
+  const vistos = new Set<string>();
+  d.componentes.forEach((c, i) => {
+    if (vistos.has(c.productoId)) ctx.addIssue({ code: 'custom', path: ['componentes', i, 'productoId'], message: 'Componente repetido: sume las cantidades' });
+    vistos.add(c.productoId);
+  });
+  if (esKit === false && d.componentes.length > 0) ctx.addIssue({ code: 'custom', path: ['componentes'], message: 'Solo un kit tiene componentes' });
+  if (esKit !== true) return;
+  if (d.componentes.length < MIN_COMPONENTES_KIT) {
+    ctx.addIssue({ code: 'custom', path: ['componentes'], message: `Un kit agrupa al menos ${MIN_COMPONENTES_KIT} productos distintos` });
+  }
+  if (d.controlaSerie) ctx.addIssue({ code: 'custom', path: ['controlaSerie'], message: 'Un kit no controla serie: la controlan sus componentes' });
+  d.presentaciones.forEach((p, i) => {
+    if (p.esCompra) ctx.addIssue({ code: 'custom', path: ['presentaciones', i, 'esCompra'], message: 'Un kit no se compra: se compran sus componentes' });
+  });
+}
 
 /** Reglas de las presentaciones, comunes a alta y edición. */
 function reglasPresentaciones(d: { presentaciones: z.output<typeof PresentacionEntrada>[] }, unidadBaseId: string | null, ctx: z.RefinementCtx) {
@@ -212,7 +256,12 @@ export const NuevoProducto = DatosProducto.extend({
   sku: Sku,
   /** Unidad en la que se lleva el inventario. No cambia después de creado. */
   unidadBaseId: z.uuid({ error: 'Seleccione la unidad base' }),
-}).superRefine((d, ctx) => reglasPresentaciones(d, d.unidadBaseId, ctx));
+  /** Kit o combo (RF-07). No cambia después de creado. */
+  esKit: z.boolean().default(false),
+}).superRefine((d, ctx) => {
+  reglasPresentaciones(d, d.unidadBaseId, ctx);
+  reglasKit(d, d.esKit, ctx);
+});
 export type NuevoProducto = z.input<typeof NuevoProducto>;
 export type NuevoProductoValidado = z.output<typeof NuevoProducto>;
 
@@ -220,7 +269,10 @@ export type NuevoProductoValidado = z.output<typeof NuevoProducto>;
 export const EdicionProducto = DatosProducto.extend({
   version: z.number().int().positive(),
   estado: EstadoProducto,
-}).superRefine((d, ctx) => reglasPresentaciones(d, null, ctx));
+}).superRefine((d, ctx) => {
+  reglasPresentaciones(d, null, ctx);
+  reglasKit(d, null, ctx);
+});
 export type EdicionProducto = z.input<typeof EdicionProducto>;
 export type EdicionProductoValidada = z.output<typeof EdicionProducto>;
 
@@ -272,6 +324,20 @@ export const Presentacion = z.object({
 });
 export type Presentacion = z.infer<typeof Presentacion>;
 
+/** Referencia corta a otro producto (componentes, sustitutos, kits que lo usan). */
+export const ProductoRef = z.object({
+  id: z.uuid(),
+  sku: z.string(),
+  nombre: z.string(),
+  estado: EstadoProducto,
+  unidadBase: z.object({ codigo: z.string(), decimales: z.number() }),
+  codigoPrincipal: z.string().nullable(),
+});
+export type ProductoRef = z.infer<typeof ProductoRef>;
+
+export const ComponenteKit = z.object({ producto: ProductoRef, cantidad: z.string() });
+export type ComponenteKit = z.infer<typeof ComponenteKit>;
+
 export const ProductoDetalle = ProductoResumen.extend({
   descripcion: z.string().nullable(),
   unidadBase: UnidadMedida,
@@ -281,6 +347,10 @@ export const ProductoDetalle = ProductoResumen.extend({
   pesoKgBase: z.string(),
   volumenM3Base: z.string(),
   presentaciones: z.array(Presentacion),
+  /** Composición del kit (vacía si no es kit). */
+  componentes: z.array(ComponenteKit),
+  /** Kits activos o descontinuados que incluyen este producto. */
+  usadoEnKits: z.array(ProductoRef),
   version: z.number(),
   costoUltimo: z.string().optional(),
   creadoEn: z.iso.datetime(),
@@ -298,3 +368,45 @@ export type LecturaCodigo = z.infer<typeof LecturaCodigo>;
 /** Respuesta de las altas del catálogo (POST productos, marcas, categorías, unidades). */
 export const IdCreado = z.object({ id: z.uuid() });
 export type IdCreado = z.infer<typeof IdCreado>;
+
+// — RF-07 · Disponibilidad vendible de un kit —
+
+/** GET /api/v1/catalogo/productos/:id/disponibilidad-kit */
+export const DisponibilidadKit = z.object({
+  bodegas: z.array(
+    z.object({
+      bodega: z.object({ id: z.uuid(), codigo: z.string(), nombre: z.string(), sucursal: z.string() }),
+      /** Kits completos que se pueden vender: los del componente más escaso. */
+      disponible: z.string(),
+      /** Componente que limita la disponibilidad (null si el kit no tiene componentes). */
+      limitante: z.object({ id: z.uuid(), sku: z.string(), nombre: z.string(), disponible: z.string(), bloqueado: z.boolean() }).nullable(),
+    }),
+  ),
+});
+export type DisponibilidadKit = z.infer<typeof DisponibilidadKit>;
+
+// — RF-05 · Sustitutos y complementarios —
+
+export const TipoRelacion = z.enum(['SUSTITUTO', 'COMPLEMENTARIO']);
+export type TipoRelacion = z.infer<typeof TipoRelacion>;
+export const MAX_RELACIONES = 20;
+
+/** POST /api/v1/catalogo/productos/:id/relaciones — los sustitutos son recíprocos; los complementarios, no. */
+export const NuevaRelacion = z.object({
+  relacionadoId: z.uuid({ error: 'Seleccione el producto' }),
+  tipo: TipoRelacion,
+});
+export type NuevaRelacion = z.infer<typeof NuevaRelacion>;
+
+/** PUT /api/v1/catalogo/productos/:id/relaciones/:tipo/orden — el primero es el que se ofrece primero. */
+export const OrdenRelaciones = z.object({
+  ids: z.array(z.uuid()).max(MAX_RELACIONES).refine((ids) => new Set(ids).size === ids.length, 'Productos repetidos'),
+});
+export type OrdenRelaciones = z.infer<typeof OrdenRelaciones>;
+
+/** GET /api/v1/catalogo/productos/:id/relaciones — en orden de prioridad. */
+export const RelacionesProducto = z.object({
+  sustitutos: z.array(ProductoRef),
+  complementarios: z.array(ProductoRef),
+});
+export type RelacionesProducto = z.infer<typeof RelacionesProducto>;

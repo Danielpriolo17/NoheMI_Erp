@@ -1,8 +1,8 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import {
-  EdicionCategoria, type EdicionCategoriaValidada, EdicionMarca, EdicionProducto, type EdicionProductoValidada, FiltroProductos, type LecturaCodigo,
-  type MaestrosCatalogo, NuevaCategoria, type NuevaCategoriaValidada, NuevaMarca, NuevaUnidad, NuevoProducto, type NuevoProductoValidado,
-  type ProductoDetalle, type ResultadoProductos,
+  type DisponibilidadKit, EdicionCategoria, type EdicionCategoriaValidada, EdicionMarca, EdicionProducto, type EdicionProductoValidada, FiltroProductos,
+  type LecturaCodigo, type MaestrosCatalogo, NuevaCategoria, type NuevaCategoriaValidada, NuevaMarca, NuevaRelacion, NuevaUnidad, NuevoProducto,
+  type NuevoProductoValidado, OrdenRelaciones, type ProductoDetalle, type RelacionesProducto, type ResultadoProductos, TipoRelacion,
 } from '@nohemi/contracts';
 import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
@@ -12,6 +12,7 @@ import type { SesionUsuario } from '../../identidad/dominio/sesion';
 import { Enmascarar, RequierePermiso, SesionActual } from '../../identidad/interfaz/decoradores';
 import { AdministrarMaestros } from '../aplicacion/administrar-maestros.caso-uso';
 import { AdministrarProductos } from '../aplicacion/administrar-productos.caso-uso';
+import { AdministrarRelaciones } from '../aplicacion/administrar-relaciones.caso-uso';
 import { ConsultarCatalogo } from '../aplicacion/consultar-catalogo';
 
 /** Sin la capacidad de ver costos, el CPP y el último costo no salen de la API (RBAC por campo). */
@@ -24,6 +25,7 @@ export class CatalogoController {
     private readonly consultar: ConsultarCatalogo,
     private readonly productos: AdministrarProductos,
     private readonly maestros: AdministrarMaestros,
+    private readonly relaciones: AdministrarRelaciones,
   ) {}
 
   @Get('maestros')
@@ -95,6 +97,57 @@ export class CatalogoController {
   @Enmascarar(SIN_COSTOS)
   async detalle(@Param('id', new ParseUUIDPipe()) id: string): Promise<ProductoDetalle> {
     return desenvolver(await this.consultar.detalle(id));
+  }
+
+  /** RF-07 · Kits vendibles por bodega según el componente más escaso. */
+  @Get('productos/:id/disponibilidad-kit')
+  @RequierePermiso('catalogo:leer')
+  async disponibilidadKit(@Param('id', new ParseUUIDPipe()) id: string): Promise<DisponibilidadKit> {
+    return desenvolver(await this.consultar.disponibilidadKit(id));
+  }
+
+  @Get('productos/:id/relaciones')
+  @RequierePermiso('catalogo:leer')
+  async relacionesDe(@Param('id', new ParseUUIDPipe()) id: string): Promise<RelacionesProducto> {
+    return desenvolver(await this.consultar.relacionesDe(id));
+  }
+
+  @Post('productos/:id/relaciones')
+  @RequierePermiso('catalogo:editar')
+  @HttpCode(204)
+  async vincular(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ValidacionZod(NuevaRelacion)) d: NuevaRelacion,
+    @SesionActual() s: SesionUsuario,
+    @Req() req: FastifyRequest,
+  ): Promise<void> {
+    desenvolver(await this.relaciones.agregar(s, id, d, req.ip));
+  }
+
+  @Put('productos/:id/relaciones/:tipo/orden')
+  @RequierePermiso('catalogo:editar')
+  @HttpCode(204)
+  async ordenarVinculos(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('tipo', new ValidacionZod(TipoRelacion)) tipo: TipoRelacion,
+    @Body(new ValidacionZod(OrdenRelaciones)) d: OrdenRelaciones,
+    @SesionActual() s: SesionUsuario,
+    @Req() req: FastifyRequest,
+  ): Promise<void> {
+    desenvolver(await this.relaciones.ordenar(s, id, tipo, d.ids, req.ip));
+  }
+
+  @Delete('productos/:id/relaciones/:tipo/:relacionadoId')
+  @RequierePermiso('catalogo:editar')
+  @HttpCode(204)
+  async desvincular(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('tipo', new ValidacionZod(TipoRelacion)) tipo: TipoRelacion,
+    @Param('relacionadoId', new ParseUUIDPipe()) relacionadoId: string,
+    @SesionActual() s: SesionUsuario,
+    @Req() req: FastifyRequest,
+  ): Promise<void> {
+    desenvolver(await this.relaciones.quitar(s, id, tipo, relacionadoId, req.ip));
   }
 
   /** Lectura de escáner: código de barras o SKU exacto. */

@@ -4,11 +4,16 @@ import { type AsyncResult, type DomainError, domainError, err, ok } from '@nohem
 import { AUDITORIA, type RegistroAuditoria } from '../../auditoria/auditoria.puerto';
 import type { SesionUsuario } from '../../identidad/dominio/sesion';
 import {
-  type PresentacionEntradaNormalizada, type VistaEditable, camposComercialesModificados, planificarPresentaciones, validarProducto,
+  type ComponenteSolicitado, type PresentacionEntradaNormalizada, type VistaEditable, camposComercialesModificados, logisticaKit, planificarPresentaciones,
+  validarInactivacion, validarKit, validarProducto,
 } from '../dominio/catalogo';
 import { type DatosProducto, type FilaProductoDetalle, PRODUCTOS, type ProductosRepositorio } from './puertos';
 
-type Entrada = Pick<NuevoProductoValidado, keyof DatosProducto | 'presentaciones'>;
+type Entrada = Pick<NuevoProductoValidado, keyof DatosProducto | 'presentaciones' | 'componentes'>;
+
+/** Firma comparable de una composición: el orden de los componentes no importa. */
+const firmaComposicion = (c: readonly ComponenteSolicitado[]) =>
+  c.map((x) => `${x.productoId}:${Number(x.cantidad)}`).sort().join(';');
 
 const normalizar = (p: Required<Pick<PresentacionEntrada, 'unidadId' | 'factor' | 'esCompra' | 'esVenta' | 'predeterminadaVenta'>> & { id?: string | undefined; estado: 'ACTIVO' | 'INACTIVO'; codigos: string[] }): PresentacionEntradaNormalizada => ({
   ...(p.id ? { id: p.id } : {}),
@@ -67,8 +72,16 @@ export class AdministrarProductos {
     const presentaciones = d.presentaciones.map(normalizar);
     const valido = await this.validar(d, presentaciones, d.sku, null);
     if (!valido.ok) return valido;
-    const r = await this.repo.crear(d.sku, d.unidadBaseId, datosDe(d), presentaciones);
-    await this.auditar(s, ip, 'CREAR', r.id, null, { sku: d.sku, ...datosDe(d), presentaciones: presentaciones.length });
+    const kit = await this.validarKit(d.esKit, d, d.unidadBaseId, null);
+    if (!kit.ok) return kit;
+    const datos = { ...datosDe(d), ...kit.value };
+    const r = await this.repo.crear(d.sku, d.unidadBaseId, d.esKit, datos, presentaciones, d.componentes);
+    await this.auditar(s, ip, 'CREAR', r.id, null, {
+      sku: d.sku,
+      ...datos,
+      presentaciones: presentaciones.length,
+      ...(d.esKit ? { esKit: true, componentes: d.componentes } : {}),
+    });
     return ok(r);
   }
 
@@ -79,7 +92,9 @@ export class AdministrarProductos {
 
     const presentaciones = d.presentaciones.map(normalizar);
     const nuevo = vista({ ...datosDe(d), estado: d.estado }, presentaciones);
-    const comerciales = camposComercialesModificados(vistaDeDetalle(actual), nuevo);
+    const componentesActuales = actual.componentes.map((c) => ({ productoId: c.producto.id, cantidad: c.cantidad }));
+    const cambiaComposicion = actual.esKit && firmaComposicion(componentesActuales) !== firmaComposicion(d.componentes);
+    const comerciales = [...camposComercialesModificados(vistaDeDetalle(actual), nuevo), ...(cambiaComposicion ? ['componentes del kit'] : [])];
     if (s.permisos['catalogo:editar'] === 'PROPIO' && comerciales.length > 0) {
       return err(domainError('PROHIBIDO', `Su rol solo puede modificar códigos de barras, peso y volumen. Revierta: ${comerciales.join(', ')}`));
     }
@@ -88,17 +103,46 @@ export class AdministrarProductos {
     if (!plan.ok) return plan;
     const valido = await this.validar(d, presentaciones, null, id);
     if (!valido.ok) return valido;
+    const inactivacion = validarInactivacion(actual.estado, d.estado, actual.usadoEnKits);
+    if (!inactivacion.ok) return inactivacion;
+    const kit = await this.validarKit(actual.esKit, d, actual.unidadBase.id, id);
+    if (!kit.ok) return kit;
 
-    const r = await this.repo.guardarEdicion(id, d.version, { ...datosDe(d), estado: d.estado }, presentaciones, plan.value);
+    const r = await this.repo.guardarEdicion(
+      id,
+      d.version,
+      { ...datosDe(d), ...kit.value, estado: d.estado },
+      presentaciones,
+      plan.value,
+      actual.esKit ? d.componentes : null,
+    );
     if (r === 'conflicto') return err(domainError('VERSION_DESACTUALIZADA', 'Otro usuario modificó el producto: recargue la ficha y vuelva a aplicar sus cambios'));
     await this.auditar(s, ip, 'EDITAR', id, { version: actual.version }, {
       cambios: comerciales,
       codigosNuevos: plan.value.codigosCrear.map((c) => c.codigo),
       codigosQuitados: plan.value.codigosEliminar,
-      pesoKgBase: d.pesoKgBase,
-      volumenM3Base: d.volumenM3Base,
+      pesoKgBase: kit.value.pesoKgBase ?? d.pesoKgBase,
+      volumenM3Base: kit.value.volumenM3Base ?? d.volumenM3Base,
+      ...(cambiaComposicion ? { componentesAntes: componentesActuales, componentes: d.componentes } : {}),
     });
     return ok(undefined);
+  }
+
+  /**
+   * RF-07 · Valida la composición; en un kit, peso y volumen se calculan de sus
+   * componentes (devuelve {} si no es kit, para conservar los datos enviados).
+   */
+  private async validarKit(
+    esKit: boolean,
+    d: Entrada,
+    unidadBaseId: string,
+    kitId: string | null,
+  ): AsyncResult<{ pesoKgBase?: string; volumenM3Base?: string }, DomainError> {
+    if (!esKit && d.componentes.length === 0) return ok({});
+    const ctx = await this.repo.contextoKit({ componenteIds: d.componentes.map((c) => c.productoId), unidadBaseId, kitId });
+    const r = validarKit(esKit, d, ctx);
+    if (!r.ok) return r;
+    return ok(logisticaKit(d.componentes, ctx));
   }
 
   private async validar(d: Entrada, presentaciones: readonly PresentacionEntradaNormalizada[], sku: string | null, productoId: string | null) {

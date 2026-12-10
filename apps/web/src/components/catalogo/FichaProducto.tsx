@@ -3,7 +3,7 @@
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, Boxes, CheckCircle2, FileText, Info, Ruler, Save, Tags, Weight } from 'lucide-react';
+import { AlertTriangle, Barcode, Boxes, CheckCircle2, FileText, Info, Layers, Ruler, Save, Tags, Weight } from 'lucide-react';
 import { EdicionProducto, type EstadoProducto, IdCreado, type MaestrosCatalogo, NuevoProducto, type ProductoDetalle } from '@nohemi/contracts';
 import { Alerta, AreaTexto, Badge, Boton, Campo, Card, Casilla, Kbd, Selector, cn } from '@nohemi/ui';
 import { Migas } from '@/components/comun/Migas';
@@ -14,8 +14,11 @@ import { ESTADOS_PRODUCTO, decimalParaEditar, formatoPorcentaje, normalizarDecim
 import { formatoPesos } from '@/lib/formato';
 import { erroresDeApi, erroresPorCampo } from '@/lib/formularios';
 import { useSesion } from '@/lib/sesion/SesionProvider';
+import { DisponibilidadKitCard } from './DisponibilidadKitCard';
 import { EditorAtributos, type FilaAtributo, atributosDeFilas, erroresAtributos } from './EditorAtributos';
+import { EditorComponentes, type FilaComponente } from './EditorComponentes';
 import { EditorPresentaciones, type FilaPresentacion, claveNueva } from './EditorPresentaciones';
+import { PanelRelaciones } from './PanelRelaciones';
 
 interface Props {
   /** null = producto nuevo. */
@@ -42,6 +45,8 @@ const inicial = (p: ProductoDetalle | null) => ({
   unidadBaseId: p?.unidadBase.id ?? '',
   estado: (p?.estado ?? 'ACTIVO') as EstadoProducto,
   controlaSerie: p?.controlaSerie ?? false,
+  esKit: p?.esKit ?? false,
+  componentes: (p?.componentes ?? []).map<FilaComponente>((c) => ({ producto: c.producto, cantidad: c.cantidad })),
   garantiaDias: String(p?.garantiaDias ?? 0),
   pesoKgBase: p ? decimalParaEditar(p.pesoKgBase) : '',
   volumenM3Base: p ? decimalParaEditar(p.volumenM3Base) : '',
@@ -103,6 +108,8 @@ export function FichaProducto({ producto, maestros, onGuardado, onRecargar, avis
   }, [modificado, puedeGuardar]);
 
   const unidadBase = maestros.unidades.find((u) => u.id === v.unidadBaseId);
+  // Un kit se vende completo: su unidad base no admite decimales
+  const unidadesBase = v.esKit ? maestros.unidades.filter((u) => u.decimales === 0) : maestros.unidades;
   const categoria = maestros.categorias.find((c) => c.id === v.categoriaId);
   const categorias = maestros.categorias.filter((c) => c.estado === 'ACTIVO' || c.id === producto?.categoria.id);
   const marcas = maestros.marcas.filter((m) => m.estado === 'ACTIVO' || m.id === producto?.marca?.id);
@@ -126,7 +133,7 @@ export function FichaProducto({ producto, maestros, onGuardado, onRecargar, avis
         clave: 'base',
         unidadId: id,
         factor: '1',
-        esCompra: true,
+        esCompra: !x.esKit,
         esVenta: true,
         predeterminadaVenta: !resto.some((p) => p.predeterminadaVenta),
         estado: 'ACTIVO',
@@ -137,6 +144,22 @@ export function FichaProducto({ producto, maestros, onGuardado, onRecargar, avis
       return { ...x, unidadBaseId: id, presentaciones: id ? [base, ...resto] : [] };
     });
     setErrores((x) => Object.fromEntries(Object.entries(x).filter(([c]) => c !== 'unidadBaseId' && !c.startsWith('presentaciones'))));
+  };
+
+  /** RF-07 · Un kit no se compra ni controla serie, y su unidad base es entera. */
+  const marcarKit = (esKit: boolean) => {
+    setV((x) => {
+      const enteraActual = maestros.unidades.find((u) => u.id === x.unidadBaseId)?.decimales === 0;
+      return {
+        ...x,
+        esKit,
+        controlaSerie: esKit ? false : x.controlaSerie,
+        componentes: esKit ? x.componentes : [],
+        presentaciones: esKit && !enteraActual ? [] : x.presentaciones.map((p) => (esKit ? { ...p, esCompra: false } : p)),
+        unidadBaseId: esKit && !enteraActual ? '' : x.unidadBaseId,
+      };
+    });
+    setErrores({});
   };
 
   const cuerpo = () => ({
@@ -161,6 +184,7 @@ export function FichaProducto({ producto, maestros, onGuardado, onRecargar, avis
       estado: p.estado,
       codigos: [...p.codigos],
     })),
+    componentes: v.componentes.map((c) => ({ productoId: c.producto.id, cantidad: c.cantidad })),
   });
 
   const guardar = async (e?: FormEvent) => {
@@ -172,7 +196,7 @@ export function FichaProducto({ producto, maestros, onGuardado, onRecargar, avis
     const locales = erroresAtributos(v.atributos);
     const datos = producto
       ? EdicionProducto.safeParse({ ...cuerpo(), version: producto.version, estado: v.estado })
-      : NuevoProducto.safeParse({ ...cuerpo(), sku: v.sku, unidadBaseId: v.unidadBaseId });
+      : NuevoProducto.safeParse({ ...cuerpo(), sku: v.sku, unidadBaseId: v.unidadBaseId, esKit: v.esKit });
     if (!datos.success || Object.keys(locales).length > 0) {
       setErrores({ ...(datos.success ? {} : erroresPorCampo(datos.error.issues)), ...locales });
       setGeneral('Revise los campos marcados.');
@@ -228,7 +252,14 @@ export function FichaProducto({ producto, maestros, onGuardado, onRecargar, avis
             {nuevo ? 'Identificación, clasificación fiscal, presentaciones de compra y venta y códigos de barras (RF-05, RF-06).' : categoria?.ruta}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {!nuevo && (
+            <Link href={`/inventario/etiquetas?producto=${producto.id}`} className="inline-flex">
+              <Boton variante="secundario" icono={<Barcode size={15} />} tabIndex={-1}>
+                Etiquetas
+              </Boton>
+            </Link>
+          )}
           <Link href="/inventario/productos" className="inline-flex">
             <Boton variante="secundario" tabIndex={-1}>
               {puedeGuardar ? 'Cancelar' : 'Volver'}
@@ -334,12 +365,26 @@ export function FichaProducto({ producto, maestros, onGuardado, onRecargar, avis
               <Campo etiqueta="Garantía (días)" inputMode="numeric" maxLength={4} disabled={bloqueadoComercial} {...texto('garantiaDias')} />
               <Casilla
                 etiqueta="Controla número de serie"
-                descripcion="Cada unidad se registra con su serial al comprar y al vender (herramienta eléctrica, equipos)."
+                descripcion={v.esKit ? 'Un kit no controla serie: la controlan sus componentes.' : 'Cada unidad se registra con su serial al comprar y al vender (herramienta eléctrica, equipos).'}
                 className="self-center"
                 checked={v.controlaSerie}
                 error={errores.controlaSerie}
-                disabled={bloqueadoComercial}
+                disabled={bloqueadoComercial || v.esKit}
                 onChange={(e) => fijar('controlaSerie', e.target.checked)}
+              />
+              <Casilla
+                etiqueta="Es un kit o combo"
+                descripcion={
+                  nuevo
+                    ? 'Agrupa varios productos que se venden juntos; no tiene existencias propias (RF-07). No se puede cambiar después.'
+                    : v.esKit
+                      ? 'Se vende como un paquete y descuenta las existencias de sus componentes.'
+                      : 'Producto individual con existencias propias.'
+                }
+                className="sm:col-span-2"
+                checked={v.esKit}
+                disabled={!nuevo || bloqueadoComercial}
+                onChange={(e) => marcarKit(e.target.checked)}
               />
             </div>
           </Seccion>
@@ -347,6 +392,22 @@ export function FichaProducto({ producto, maestros, onGuardado, onRecargar, avis
           <Seccion icono={<Ruler size={20} strokeWidth={1.75} />} titulo="Especificaciones técnicas" descripcion="Se buscan como texto: «tubo 1/2 presión», «cable 12 awg».">
             <EditorAtributos filas={v.atributos} errores={errores} disabled={bloqueadoComercial} onCambiar={(filas) => fijar('atributos', filas)} />
           </Seccion>
+
+          {v.esKit && (
+            <Seccion
+              icono={<Layers size={20} strokeWidth={1.75} />}
+              titulo="Componentes del kit"
+              descripcion="Cantidad de cada producto por kit, en su unidad base. Al facturar, el kit descuenta cada componente del Kardex."
+            >
+              <EditorComponentes
+                filas={v.componentes}
+                errores={errores}
+                kitId={producto?.id ?? null}
+                disabled={bloqueadoComercial}
+                onCambiar={(filas) => fijar('componentes', filas)}
+              />
+            </Seccion>
+          )}
 
           <Seccion
             icono={<Boxes size={20} strokeWidth={1.75} />}
@@ -359,9 +420,10 @@ export function FichaProducto({ producto, maestros, onGuardado, onRecargar, avis
                   <Selector
                     etiqueta="Unidad base del inventario"
                     vacia="Seleccione…"
-                    opciones={maestros.unidades.map((u) => ({ valor: u.id, etiqueta: `${u.codigo} · ${u.nombre}` }))}
+                    opciones={unidadesBase.map((u) => ({ valor: u.id, etiqueta: `${u.codigo} · ${u.nombre}` }))}
                     value={v.unidadBaseId}
                     error={errores.unidadBaseId}
+                    ayuda={v.esKit ? 'Un kit se vende completo: solo unidades enteras (UND, JGO…).' : undefined}
                     onChange={(e) => elegirUnidadBase(e.target.value)}
                   />
                 ) : (
@@ -376,6 +438,7 @@ export function FichaProducto({ producto, maestros, onGuardado, onRecargar, avis
                 errores={errores}
                 bloqueadoComercial={bloqueadoComercial}
                 bloqueadoCodigos={bloqueadoLogistica}
+                esKit={v.esKit}
                 onCambiar={(filas) => fijar('presentaciones', filas)}
               />
             </div>
@@ -383,7 +446,15 @@ export function FichaProducto({ producto, maestros, onGuardado, onRecargar, avis
         </div>
 
         <aside className="space-y-5 xl:sticky xl:top-4">
-          <Seccion icono={<Weight size={20} strokeWidth={1.75} />} titulo="Logística" descripcion={`Por ${unidadBase ? `1 ${unidadBase.codigo}` : 'unidad base'}: alimenta la capacidad de los vehículos de despacho.`}>
+          <Seccion
+            icono={<Weight size={20} strokeWidth={1.75} />}
+            titulo="Logística"
+            descripcion={
+              v.esKit
+                ? 'Suma de los componentes: se recalcula al guardar.'
+                : `Por ${unidadBase ? `1 ${unidadBase.codigo}` : 'unidad base'}: alimenta la capacidad de los vehículos de despacho.`
+            }
+          >
             <div className="space-y-4">
               <Campo
                 etiqueta="Peso (kg)"
@@ -391,7 +462,7 @@ export function FichaProducto({ producto, maestros, onGuardado, onRecargar, avis
                 placeholder="0"
                 value={v.pesoKgBase}
                 error={errores.pesoKgBase}
-                disabled={bloqueadoLogistica}
+                disabled={bloqueadoLogistica || v.esKit}
                 onChange={(e) => fijar('pesoKgBase', e.target.value)}
                 className="[&_input]:text-right [&_input]:font-mono"
               />
@@ -401,13 +472,28 @@ export function FichaProducto({ producto, maestros, onGuardado, onRecargar, avis
                 placeholder="0"
                 value={v.volumenM3Base}
                 error={errores.volumenM3Base}
-                disabled={bloqueadoLogistica}
+                disabled={bloqueadoLogistica || v.esKit}
                 onChange={(e) => fijar('volumenM3Base', e.target.value)}
                 className="[&_input]:text-right [&_input]:font-mono"
               />
             </div>
           </Seccion>
 
+          {!nuevo && producto.esKit && <DisponibilidadKitCard kitId={producto.id} />}
+          {!nuevo && producto.usadoEnKits.length > 0 && (
+            <Card icono={<Layers size={20} strokeWidth={1.75} />} titulo="Incluido en kits" descripcion="No se puede inactivar mientras estos kits estén vigentes.">
+              <ul className="-mx-4 divide-y divide-nh-border border-y border-nh-border text-[12px]">
+                {producto.usadoEnKits.map((k) => (
+                  <li key={k.id} className="px-4 py-1.5">
+                    <Link href={rutaProducto(k.id)} className="font-mono font-semibold text-nh-strong hover:underline">
+                      {k.sku}
+                    </Link>
+                    <p className="truncate text-[11px] text-nh-muted">{k.nombre}</p>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
           {!nuevo && (
             <Card titulo="Registro" className="text-[12px]">
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 tabular-nums">
@@ -439,6 +525,9 @@ export function FichaProducto({ producto, maestros, onGuardado, onRecargar, avis
           )}
         </aside>
       </form>
+
+      {/* Fuera del formulario: cada vínculo se guarda al instante, sin Ctrl+S */}
+      {!nuevo && <PanelRelaciones productoId={producto.id} editable={!bloqueadoComercial} />}
     </div>
   );
 }

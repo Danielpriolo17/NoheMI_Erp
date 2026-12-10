@@ -235,3 +235,137 @@ export function camposComercialesModificados(actual: VistaEditable, nuevo: Vista
 
 const ordenar = (v: unknown): unknown =>
   v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v;
+
+// — Kits (RF-07) —
+
+export interface ComponenteContexto {
+  readonly id: string;
+  readonly sku: string;
+  readonly esKit: boolean;
+  readonly estado: 'ACTIVO' | 'INACTIVO' | 'DESCONTINUADO';
+  /** Decimales que admite la unidad base del componente. */
+  readonly decimales: number;
+  readonly pesoKgBase: string;
+  readonly volumenM3Base: string;
+}
+
+export interface ContextoKit {
+  /** null en el alta. */
+  readonly kitId: string | null;
+  readonly unidadBaseDecimales: number;
+  readonly componentes: ReadonlyMap<string, ComponenteContexto>;
+}
+
+export interface ComponenteSolicitado {
+  readonly productoId: string;
+  readonly cantidad: string;
+}
+
+const decimalesDe = (v: string) => (v.split('.')[1] ?? '').replace(/0+$/, '').length;
+
+/**
+ * Reglas de composición: al menos dos productos distintos, sin kits anidados, sin
+ * componentes inactivos, cantidades con los decimales que admite cada unidad y unidad
+ * base entera (los kits se venden completos).
+ */
+export function validarKit(
+  esKit: boolean,
+  d: { readonly componentes: readonly ComponenteSolicitado[]; readonly controlaSerie: boolean; readonly presentaciones: readonly { readonly esCompra: boolean }[] },
+  ctx: ContextoKit,
+): Result<void, DomainError> {
+  if (!esKit) {
+    return d.componentes.length > 0 ? err(domainError('VALIDACION', 'Solo un kit tiene componentes')) : ok(undefined);
+  }
+  if (ctx.unidadBaseDecimales > 0) return err(domainError('VALIDACION', 'Un kit se vende completo: su unidad base no admite decimales (use UND, JGO…)'));
+  if (d.controlaSerie) return err(domainError('VALIDACION', 'Un kit no controla serie: la controlan sus componentes'));
+  if (d.presentaciones.some((p) => p.esCompra)) return err(domainError('VALIDACION', 'Un kit no se compra: se compran sus componentes'));
+  if (new Set(d.componentes.map((c) => c.productoId)).size < 2) return err(domainError('VALIDACION', 'Un kit agrupa al menos 2 productos distintos'));
+  for (const c of d.componentes) {
+    const p = ctx.componentes.get(c.productoId);
+    if (!p) return err(domainError('NO_ENCONTRADO', 'Uno de los componentes no existe'));
+    if (p.id === ctx.kitId) return err(domainError('VALIDACION', 'Un kit no puede contenerse a sí mismo'));
+    if (p.esKit) return err(domainError('VALIDACION', `${p.sku} es un kit: los kits no se anidan, agregue sus componentes`));
+    if (p.estado === 'INACTIVO') return err(domainError('VALIDACION', `El componente ${p.sku} está inactivo`));
+    if (decimalesDe(c.cantidad) > p.decimales) {
+      return err(domainError('VALIDACION', `La cantidad de ${p.sku} admite ${p.decimales === 0 ? 'solo enteros' : `máximo ${p.decimales} decimales`}`));
+    }
+  }
+  return ok(undefined);
+}
+
+/** Peso y volumen de un kit = suma de sus componentes (para la capacidad de los vehículos). */
+export function logisticaKit(componentes: readonly ComponenteSolicitado[], ctx: ContextoKit): { pesoKgBase: string; volumenM3Base: string } {
+  const sumar = (campo: 'pesoKgBase' | 'volumenM3Base') =>
+    String(Number(componentes.reduce((t, c) => t + Number(ctx.componentes.get(c.productoId)?.[campo] ?? 0) * Number(c.cantidad), 0).toFixed(6)));
+  return { pesoKgBase: sumar('pesoKgBase'), volumenM3Base: sumar('volumenM3Base') };
+}
+
+/** Un producto que compone kits vigentes no se inactiva: los kits quedarían sin poder venderse. */
+export function validarInactivacion(
+  estadoActual: string,
+  estadoNuevo: string,
+  kits: readonly { readonly sku: string; readonly estado: string }[],
+): Result<void, DomainError> {
+  if (estadoNuevo !== 'INACTIVO' || estadoActual === 'INACTIVO') return ok(undefined);
+  const vigentes = kits.filter((k) => k.estado !== 'INACTIVO').map((k) => k.sku);
+  if (vigentes.length === 0) return ok(undefined);
+  return err(domainError('VALIDACION', `El producto compone los kits ${vigentes.join(', ')}: retírelo de ellos o inactívelos primero`));
+}
+
+/**
+ * Kits vendibles por bodega = mínimo entre los componentes de ⌊disponible ÷ cantidad⌋;
+ * un componente bloqueado para la venta (CB-02) o sin saldo deja el kit en cero.
+ */
+export function disponibilidadKit(
+  componentes: readonly { readonly id: string; readonly cantidad: string }[],
+  saldos: ReadonlyMap<string, { readonly disponible: string; readonly bloqueado: boolean }>,
+): { disponible: number; limitanteId: string | null } {
+  let mejor: { disponible: number; limitanteId: string | null } = { disponible: 0, limitanteId: null };
+  componentes.forEach((c, i) => {
+    const s = saldos.get(c.id);
+    const unidades = !s || s.bloqueado ? 0 : Math.max(0, Math.floor(Number(s.disponible) / Number(c.cantidad) + 1e-9));
+    if (i === 0 || unidades < mejor.disponible) mejor = { disponible: unidades, limitanteId: c.id };
+  });
+  return mejor;
+}
+
+// — Sustitutos y complementarios (RF-05) —
+
+export interface RelacionesActuales {
+  readonly SUSTITUTO: readonly string[];
+  readonly COMPLEMENTARIO: readonly string[];
+}
+
+export const MAX_RELACIONES_POR_TIPO = 20;
+const NOMBRE_TIPO = { SUSTITUTO: 'sustituto', COMPLEMENTARIO: 'complementario' } as const;
+
+/**
+ * Un producto no se relaciona consigo mismo ni con un inactivo, y otro producto es su
+ * sustituto o su complementario, no ambos. Los sustitutos son recíprocos: el límite
+ * aplica también al otro producto.
+ */
+export function validarNuevaRelacion(
+  origenId: string,
+  destino: { readonly id: string; readonly sku: string; readonly estado: string } | null,
+  tipo: 'SUSTITUTO' | 'COMPLEMENTARIO',
+  actuales: RelacionesActuales,
+  sustitutosDelDestino: number,
+): Result<void, DomainError> {
+  if (!destino) return err(domainError('NO_ENCONTRADO', 'El producto relacionado no existe'));
+  if (destino.id === origenId) return err(domainError('VALIDACION', 'Un producto no se relaciona consigo mismo'));
+  if (destino.estado === 'INACTIVO') return err(domainError('VALIDACION', `${destino.sku} está inactivo`));
+  if (actuales[tipo].includes(destino.id)) return err(domainError('DUPLICADO', `${destino.sku} ya es ${NOMBRE_TIPO[tipo]} de este producto`));
+  const otro = tipo === 'SUSTITUTO' ? 'COMPLEMENTARIO' : 'SUSTITUTO';
+  if (actuales[otro].includes(destino.id)) return err(domainError('VALIDACION', `${destino.sku} ya es ${NOMBRE_TIPO[otro]} de este producto`));
+  if (actuales[tipo].length >= MAX_RELACIONES_POR_TIPO) return err(domainError('VALIDACION', `Máximo ${MAX_RELACIONES_POR_TIPO} productos de tipo ${NOMBRE_TIPO[tipo]}`));
+  if (tipo === 'SUSTITUTO' && sustitutosDelDestino >= MAX_RELACIONES_POR_TIPO) {
+    return err(domainError('VALIDACION', `${destino.sku} ya tiene ${MAX_RELACIONES_POR_TIPO} sustitutos`));
+  }
+  return ok(undefined);
+}
+
+/** Un nuevo orden debe contener exactamente los mismos productos. */
+export function validarOrdenRelaciones(actuales: readonly string[], nuevos: readonly string[]): Result<void, DomainError> {
+  const iguales = actuales.length === nuevos.length && nuevos.every((id) => actuales.includes(id));
+  return iguales ? ok(undefined) : err(domainError('VALIDACION', 'La lista cambió mientras la ordenaba: recargue la ficha'));
+}

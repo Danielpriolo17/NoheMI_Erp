@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { ArrowRightLeft, Boxes, ChevronRight, ClipboardCheck, FolderTree, History, PackagePlus, Tags, Truck } from 'lucide-react';
+import { ArrowRightLeft, Barcode, Boxes, ChevronRight, ClipboardCheck, FolderTree, History, PackagePlus, Truck } from 'lucide-react';
 import { Badge, Card } from '@nohemi/ui';
 import { Migas } from '@/components/comun/Migas';
 import { ProtegerModulo } from '@/components/sesion/ProtegerModulo';
@@ -22,7 +22,6 @@ function Acceso({ href, icono, titulo, descripcion }: { href: string; icono: Rea
 }
 
 const PENDIENTES = [
-  { titulo: 'Kits, sustitutos y etiquetas', descripcion: 'Combos con explosión de materiales, productos relacionados y rótulos de góndola (RF-05, RF-07).', icono: Tags, hito: 'Hito 2.1-B' },
   { titulo: 'Kardex y existencias', descripcion: 'Movimientos valorizados con costo promedio, fraccionamiento, mermas y seriales (RF-06, RF-09).', icono: History, hito: 'Hito 2.2' },
   { titulo: 'Compras y recepción ciega', descripcion: 'Órdenes de compra, recepción sin cantidades esperadas y novedades (RF-08).', icono: Truck, hito: 'Hito 2.3' },
   { titulo: 'Traslados entre bodegas', descripcion: 'Despacho, mercancía en tránsito y recepción en destino (RF-10).', icono: ArrowRightLeft, hito: 'Hito 2.4' },
@@ -41,13 +40,13 @@ export default function PaginaInventario() {
         </header>
 
         {tienePermiso('catalogo:leer') && (
-          <ul className="grid gap-3 md:grid-cols-3">
+          <ul className="grid gap-3 md:grid-cols-2">
             <li>
               <Acceso
                 href="/inventario/productos"
                 icono={<Boxes size={20} strokeWidth={1.75} />}
                 titulo="Catálogo de productos"
-                descripcion="Búsqueda por SKU, código de barras, nombre o especificación técnica, y ficha completa (RF-05)."
+                descripcion="Búsqueda por SKU, código o especificación; ficha, kits, sustitutos y complementarios (RF-05, RF-07)."
               />
             </li>
             {tienePermiso('catalogo:crear') && (
@@ -56,10 +55,18 @@ export default function PaginaInventario() {
                   href="/inventario/productos/nuevo"
                   icono={<PackagePlus size={20} strokeWidth={1.75} />}
                   titulo="Nuevo producto"
-                  descripcion="Alta con presentaciones de compra y venta, factores de conversión y códigos (RF-06)."
+                  descripcion="Producto o kit, con presentaciones de compra y venta, factores de conversión y códigos (RF-06, RF-07)."
                 />
               </li>
             )}
+            <li>
+              <Acceso
+                href="/inventario/etiquetas"
+                icono={<Barcode size={20} strokeWidth={1.75} />}
+                titulo="Etiquetas de código de barras"
+                descripcion="Adhesivos de producto y rótulos de góndola listos para imprimir (RF-05)."
+              />
+            </li>
             <li>
               <Acceso
                 href="/inventario/maestros"

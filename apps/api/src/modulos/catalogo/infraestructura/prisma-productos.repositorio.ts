@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { type EstadoProducto, type FiltroProductos, tipoCodigoBarras } from '@nohemi/contracts';
+import { type EstadoProducto, type FiltroProductos, type ProductoRef, tipoCodigoBarras } from '@nohemi/contracts';
 import { Prisma } from '@nohemi/db';
 import type { z } from 'zod';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
-import type { PlanPresentaciones, PresentacionActual, PresentacionEntradaNormalizada } from '../dominio/catalogo';
+import type { ComponenteSolicitado, ContextoKit, PlanPresentaciones, PresentacionActual, PresentacionEntradaNormalizada } from '../dominio/catalogo';
 import type { ContextoValidacion, DatosProducto, FilaProducto, FilaProductoDetalle, ProductosRepositorio } from '../aplicacion/puertos';
 
 interface FilaSql {
@@ -88,6 +88,41 @@ const datosPresentacion = (p: PresentacionEntradaNormalizada) => ({
   estado: p.estado,
 });
 
+type Cliente = Pick<PrismaService['cliente'], 'producto'>;
+
+/** Referencias cortas a productos; el código principal es el de la presentación base, si tiene. */
+export async function cargarRefs(c: Cliente, ids: readonly string[]): Promise<Map<string, ProductoRef>> {
+  if (ids.length === 0) return new Map();
+  const filas = await c.producto.findMany({
+    where: { id: { in: [...new Set(ids)] } },
+    select: {
+      id: true,
+      sku: true,
+      nombre: true,
+      estado: true,
+      unidad_base_id: true,
+      unidad_base: { select: { codigo: true, decimales: true } },
+      codigo_barrass: { select: { codigo: true, producto_unidad: { select: { unidad_id: true } } }, orderBy: { codigo: 'asc' } },
+    },
+  });
+  return new Map(
+    filas.map((f) => [
+      f.id,
+      {
+        id: f.id,
+        sku: f.sku,
+        nombre: f.nombre,
+        estado: f.estado,
+        unidadBase: f.unidad_base,
+        codigoPrincipal: (f.codigo_barrass.find((c) => c.producto_unidad.unidad_id === f.unidad_base_id) ?? f.codigo_barrass[0])?.codigo ?? null,
+      },
+    ]),
+  );
+}
+
+const componentesPrisma = (kitId: string, componentes: readonly ComponenteSolicitado[]) =>
+  componentes.map((c) => ({ kit_id: kitId, componente_id: c.productoId, cantidad_base: new Prisma.Decimal(c.cantidad) }));
+
 /** Lanzada dentro de la transacción para revertirla cuando la versión ya cambió. */
 class ConflictoVersion extends Error {}
 
@@ -164,10 +199,15 @@ export class PrismaProductosRepositorio implements ProductosRepositorio {
             _count: { select: { factura_lineas: true, orden_compra_lineas: true, cotizacion_lineas: true, preventa_lineas: true, lista_precio_items: true } },
           },
         },
+        kit_padre: { select: { componente_id: true, cantidad_base: true } },
+        kit_hijo: { where: { kit: { estado: { not: 'INACTIVO' } } }, select: { kit_id: true } },
       },
     });
     if (!p) return null;
-    const resumen = await this.resumen(id);
+    const [resumen, refs] = await Promise.all([
+      this.resumen(id),
+      cargarRefs(this.prisma.cliente, [...p.kit_padre.map((k) => k.componente_id), ...p.kit_hijo.map((k) => k.kit_id)]),
+    ]);
     return {
       ...(resumen as FilaProducto),
       descripcion: p.descripcion,
@@ -189,6 +229,10 @@ export class PrismaProductosRepositorio implements ProductosRepositorio {
         enUso: Object.values(pu._count).some((n) => n > 0),
         codigos: pu.codigo_barrass.map((c) => ({ codigo: c.codigo, tipo: tipoCodigoBarras(c.codigo) })),
       })),
+      componentes: p.kit_padre
+        .map((k) => ({ producto: refs.get(k.componente_id) as ProductoRef, cantidad: k.cantidad_base.toString() }))
+        .sort((a, b) => a.producto.nombre.localeCompare(b.producto.nombre, 'es')),
+      usadoEnKits: p.kit_hijo.map((k) => refs.get(k.kit_id) as ProductoRef).sort((a, b) => a.sku.localeCompare(b.sku)),
       version: p.version,
       costoUltimo: p.costo_ultimo.toString(),
       creadoEn: p.creado_en.toISOString(),
@@ -227,15 +271,69 @@ export class PrismaProductosRepositorio implements ProductosRepositorio {
     };
   }
 
-  crear(sku: string, unidadBaseId: string, d: DatosProducto, presentaciones: readonly PresentacionEntradaNormalizada[]): Promise<{ id: string }> {
+  crear(
+    sku: string,
+    unidadBaseId: string,
+    esKit: boolean,
+    d: DatosProducto,
+    presentaciones: readonly PresentacionEntradaNormalizada[],
+    componentes: readonly ComponenteSolicitado[],
+  ): Promise<{ id: string }> {
     return this.prisma.cliente.$transaction(async (tx) => {
-      const { id } = await tx.producto.create({ data: { sku, unidad_base_id: unidadBaseId, ...datosPrisma(d) }, select: { id: true } });
+      const { id } = await tx.producto.create({ data: { sku, unidad_base_id: unidadBaseId, es_kit: esKit, ...datosPrisma(d) }, select: { id: true } });
+      if (componentes.length) await tx.kitComponente.createMany({ data: componentesPrisma(id, componentes) });
       for (const p of presentaciones) {
         const pu = await tx.productoUnidad.create({ data: { producto_id: id, unidad_id: p.unidadId, ...datosPresentacion(p) }, select: { id: true } });
         if (p.codigos.length) await tx.codigoBarras.createMany({ data: p.codigos.map((codigo) => ({ codigo, producto_id: id, producto_unidad_id: pu.id })) });
       }
       return { id };
     });
+  }
+
+  async contextoKit(d: Parameters<ProductosRepositorio['contextoKit']>[0]): Promise<ContextoKit> {
+    const c = this.prisma.cliente;
+    const [unidad, componentes] = await Promise.all([
+      c.unidadMedida.findUnique({ where: { id: d.unidadBaseId }, select: { decimales: true } }),
+      d.componenteIds.length
+        ? c.producto.findMany({
+            where: { id: { in: [...d.componenteIds] } },
+            select: { id: true, sku: true, es_kit: true, estado: true, peso_kg_base: true, volumen_m3_base: true, unidad_base: { select: { decimales: true } } },
+          })
+        : Promise.resolve([]),
+    ]);
+    return {
+      kitId: d.kitId,
+      unidadBaseDecimales: unidad?.decimales ?? 0,
+      componentes: new Map(
+        componentes.map((x) => [
+          x.id,
+          { id: x.id, sku: x.sku, esKit: x.es_kit, estado: x.estado, decimales: x.unidad_base.decimales, pesoKgBase: x.peso_kg_base.toString(), volumenM3Base: x.volumen_m3_base.toString() },
+        ]),
+      ),
+    };
+  }
+
+  async existenciasKit(kitId: string): Promise<Awaited<ReturnType<ProductosRepositorio['existenciasKit']>>> {
+    const c = this.prisma.cliente;
+    const [filas, bodegas] = await Promise.all([
+      c.kitComponente.findMany({ where: { kit_id: kitId }, select: { cantidad_base: true, componente: { select: { id: true, sku: true, nombre: true } } } }),
+      c.bodega.findMany({
+        where: { estado: 'ACTIVO', permite_facturacion: true, sucursal: { estado: 'ACTIVO' } },
+        select: { id: true, codigo: true, nombre: true, sucursal: { select: { nombre: true } } },
+        orderBy: [{ sucursal: { nombre: 'asc' } }, { codigo: 'asc' }],
+      }),
+    ]);
+    const saldos = filas.length && bodegas.length
+      ? await c.inventarioSaldo.findMany({
+          where: { producto_id: { in: filas.map((f) => f.componente.id) }, bodega_id: { in: bodegas.map((b) => b.id) } },
+          select: { producto_id: true, bodega_id: true, disponible: true, bloqueado_venta: true },
+        })
+      : [];
+    return {
+      componentes: filas.map((f) => ({ ...f.componente, cantidad: f.cantidad_base.toString() })),
+      bodegas: bodegas.map((b) => ({ id: b.id, codigo: b.codigo, nombre: b.nombre, sucursal: b.sucursal.nombre })),
+      saldos: new Map(saldos.map((x) => [`${x.producto_id}|${x.bodega_id}`, { disponible: x.disponible.toString(), bloqueado: x.bloqueado_venta }])),
+    };
   }
 
   async presentacionesActuales(productoId: string): Promise<PresentacionActual[]> {
@@ -249,12 +347,18 @@ export class PrismaProductosRepositorio implements ProductosRepositorio {
     d: DatosProducto & { readonly estado: EstadoProducto },
     presentaciones: readonly PresentacionEntradaNormalizada[],
     plan: PlanPresentaciones,
+    componentes: readonly ComponenteSolicitado[] | null,
   ): Promise<'ok' | 'conflicto'> {
     try {
       await this.prisma.cliente.$transaction(async (tx) => {
         // Bloqueo optimista: solo actualiza si nadie más guardó desde que se leyó la ficha
         const { count } = await tx.producto.updateMany({ where: { id, version }, data: { ...datosPrisma(d), estado: d.estado } });
         if (count !== 1) throw new ConflictoVersion();
+        if (componentes) {
+          // La composición se reemplaza completa (kit_componente admite borrado físico)
+          await tx.kitComponente.deleteMany({ where: { kit_id: id } });
+          await tx.kitComponente.createMany({ data: componentesPrisma(id, componentes) });
+        }
 
         for (const p of plan.actualizar) await tx.productoUnidad.update({ where: { id: p.id }, data: datosPresentacion(p) });
         if (plan.inactivar.length) await tx.productoUnidad.updateMany({ where: { id: { in: [...plan.inactivar] } }, data: { estado: 'INACTIVO', es_predeterminada_venta: false } });
