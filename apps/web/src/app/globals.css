@@ -3,3 +3,14 @@
 
 /* Tailwind v4 debe escanear también el Design System del monorepo */
 @source "../../../../packages/ui/src";
+
+/* Impresión (etiquetas y documentos): papel blanco, sin el tema oscuro */
+@media print {
+  html {
+    color-scheme: light;
+  }
+  body {
+    background: #fff !important;
+    color: #000;
+  }
+}

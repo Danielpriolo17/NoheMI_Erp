@@ -1,6 +1,7 @@
 import {
   type PresentacionActual, type PresentacionEntradaNormalizada, type VistaEditable, camposComercialesModificados, descendientes, planificarPresentaciones,
-  rutasCategorias, validarProducto, validarUbicacionCategoria,
+  type ComponenteContexto, type ContextoKit, disponibilidadKit, logisticaKit, rutasCategorias, validarInactivacion, validarKit, validarNuevaRelacion,
+  validarOrdenRelaciones, validarProducto, validarUbicacionCategoria,
 } from './catalogo';
 
 const codigo = (r: { ok: boolean; error?: { codigo: string } }) => (r.ok ? 'OK' : r.error?.codigo);
@@ -133,5 +134,88 @@ describe('Edición restringida a datos logísticos', () => {
     expect(camposComercialesModificados(vista, { ...vista, nombre: 'Otro', impuestoId: 'i2' })).toEqual(['nombre', 'impuesto']);
     const otraPresentacion = { ...vista, presentaciones: [...vista.presentaciones, { unidadId: 'ROLLO', factor: '100', esCompra: true, esVenta: false, predeterminadaVenta: false, estado: 'ACTIVO' }] };
     expect(camposComercialesModificados(vista, otraPresentacion)).toEqual(['presentaciones']);
+  });
+});
+
+describe('Kits (RF-07)', () => {
+  const comp = (id: string, extra: Partial<ComponenteContexto> = {}): ComponenteContexto => ({
+    id, sku: id.toUpperCase(), esKit: false, estado: 'ACTIVO', decimales: 0, pesoKgBase: '0', volumenM3Base: '0', ...extra,
+  });
+  const ctx = (extra: Partial<ContextoKit> = {}): ContextoKit => ({
+    kitId: 'kit',
+    unidadBaseDecimales: 0,
+    componentes: new Map([
+      ['taladro', comp('taladro', { pesoKgBase: '1.8', volumenM3Base: '0.004' })],
+      ['brocas', comp('brocas', { pesoKgBase: '0.25' })],
+      ['cable', comp('cable', { decimales: 2, pesoKgBase: '0.21' })],
+      ['otrokit', comp('otrokit', { esKit: true })],
+      ['viejo', comp('viejo', { estado: 'INACTIVO' })],
+      ['kit', comp('kit')],
+    ]),
+    ...extra,
+  });
+  const datos = (componentes: { productoId: string; cantidad: string }[], extra = {}) => ({ componentes, controlaSerie: false, presentaciones: [{ esCompra: false }], ...extra });
+  const base = [{ productoId: 'taladro', cantidad: '1' }, { productoId: 'brocas', cantidad: '2' }];
+
+  it('acepta una composición válida y suma peso y volumen', () => {
+    expect(codigo(validarKit(true, datos([...base, { productoId: 'cable', cantidad: '2.5' }]), ctx()))).toBe('OK');
+    expect(logisticaKit([...base, { productoId: 'cable', cantidad: '2.5' }], ctx())).toEqual({ pesoKgBase: '2.825', volumenM3Base: '0.004' });
+  });
+
+  it('rechaza composiciones incoherentes', () => {
+    const msj = (r: ReturnType<typeof validarKit>) => (r.ok ? 'OK' : r.error.mensaje);
+    expect(msj(validarKit(true, datos([base[0] as never]), ctx()))).toContain('al menos 2');
+    expect(msj(validarKit(true, datos([...base, { productoId: 'otrokit', cantidad: '1' }]), ctx()))).toContain('no se anidan');
+    expect(msj(validarKit(true, datos([...base, { productoId: 'kit', cantidad: '1' }]), ctx()))).toContain('sí mismo');
+    expect(msj(validarKit(true, datos([...base, { productoId: 'viejo', cantidad: '1' }]), ctx()))).toContain('inactivo');
+    expect(msj(validarKit(true, datos([...base, { productoId: 'nada', cantidad: '1' }]), ctx()))).toContain('no existe');
+    expect(msj(validarKit(true, datos([{ productoId: 'taladro', cantidad: '1.5' }, base[1] as never]), ctx()))).toContain('solo enteros');
+    expect(msj(validarKit(true, datos([...base, { productoId: 'cable', cantidad: '1.255' }]), ctx()))).toContain('máximo 2 decimales');
+    expect(msj(validarKit(true, datos(base), ctx({ unidadBaseDecimales: 2 })))).toContain('no admite decimales');
+    expect(msj(validarKit(true, datos(base, { controlaSerie: true }), ctx()))).toContain('serie');
+    expect(msj(validarKit(true, datos(base, { presentaciones: [{ esCompra: true }] }), ctx()))).toContain('no se compra');
+    expect(msj(validarKit(false, datos(base), ctx()))).toContain('Solo un kit');
+    expect(codigo(validarKit(false, datos([]), ctx()))).toBe('OK');
+  });
+
+  it('calcula los kits vendibles con el componente más escaso', () => {
+    const saldos = new Map([
+      ['taladro', { disponible: '5', bloqueado: false }],
+      ['brocas', { disponible: '7', bloqueado: false }],
+    ]);
+    expect(disponibilidadKit([{ id: 'taladro', cantidad: '1' }, { id: 'brocas', cantidad: '2' }], saldos)).toEqual({ disponible: 3, limitanteId: 'brocas' });
+    expect(disponibilidadKit([{ id: 'taladro', cantidad: '1' }, { id: 'guantes', cantidad: '1' }], saldos)).toEqual({ disponible: 0, limitanteId: 'guantes' });
+    saldos.set('brocas', { disponible: '700', bloqueado: true });
+    expect(disponibilidadKit([{ id: 'taladro', cantidad: '1' }, { id: 'brocas', cantidad: '2' }], saldos).disponible).toBe(0);
+    expect(disponibilidadKit([{ id: 'cable', cantidad: '0.1' }], new Map([['cable', { disponible: '0.3', bloqueado: false }]])).disponible).toBe(3);
+    expect(disponibilidadKit([], saldos)).toEqual({ disponible: 0, limitanteId: null });
+  });
+
+  it('no inactiva un componente de kits vigentes', () => {
+    expect(codigo(validarInactivacion('ACTIVO', 'INACTIVO', [{ sku: 'KIT-1', estado: 'ACTIVO' }]))).toBe('VALIDACION');
+    expect(codigo(validarInactivacion('ACTIVO', 'INACTIVO', [{ sku: 'KIT-1', estado: 'INACTIVO' }]))).toBe('OK');
+    expect(codigo(validarInactivacion('ACTIVO', 'DESCONTINUADO', [{ sku: 'KIT-1', estado: 'ACTIVO' }]))).toBe('OK');
+  });
+});
+
+describe('Sustitutos y complementarios (RF-05)', () => {
+  const actuales = { SUSTITUTO: ['b'], COMPLEMENTARIO: ['c'] };
+  const prod = (id: string, estado = 'ACTIVO') => ({ id, sku: id.toUpperCase(), estado });
+
+  it('valida cada vínculo nuevo', () => {
+    expect(codigo(validarNuevaRelacion('a', prod('d'), 'SUSTITUTO', actuales, 0))).toBe('OK');
+    expect(codigo(validarNuevaRelacion('a', null, 'SUSTITUTO', actuales, 0))).toBe('NO_ENCONTRADO');
+    expect(codigo(validarNuevaRelacion('a', prod('a'), 'SUSTITUTO', actuales, 0))).toBe('VALIDACION');
+    expect(codigo(validarNuevaRelacion('a', prod('d', 'INACTIVO'), 'COMPLEMENTARIO', actuales, 0))).toBe('VALIDACION');
+    expect(codigo(validarNuevaRelacion('a', prod('b'), 'SUSTITUTO', actuales, 0))).toBe('DUPLICADO');
+    expect(codigo(validarNuevaRelacion('a', prod('c'), 'SUSTITUTO', actuales, 0))).toBe('VALIDACION');
+    expect(codigo(validarNuevaRelacion('a', prod('d'), 'SUSTITUTO', actuales, 20))).toBe('VALIDACION');
+    expect(codigo(validarNuevaRelacion('a', prod('d'), 'COMPLEMENTARIO', { ...actuales, COMPLEMENTARIO: Array.from({ length: 20 }, (_, i) => `x${i}`) }, 0))).toBe('VALIDACION');
+  });
+
+  it('exige el mismo conjunto al reordenar', () => {
+    expect(codigo(validarOrdenRelaciones(['a', 'b'], ['b', 'a']))).toBe('OK');
+    expect(codigo(validarOrdenRelaciones(['a', 'b'], ['a']))).toBe('VALIDACION');
+    expect(codigo(validarOrdenRelaciones(['a', 'b'], ['a', 'c']))).toBe('VALIDACION');
   });
 });

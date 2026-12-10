@@ -33,6 +33,8 @@ interface Props {
   bloqueadoComercial: boolean;
   /** Códigos de barras bloqueados (solo lectura). */
   bloqueadoCodigos: boolean;
+  /** Un kit no se compra: se compran sus componentes (RF-07). */
+  esKit?: boolean;
 }
 
 const th = 'px-2 py-2 text-left font-medium first:pl-3 last:pr-3';
@@ -44,7 +46,7 @@ let secuencia = 0;
 export const claveNueva = () => `nueva-${++secuencia}`;
 
 /** RF-06 · Presentaciones de compra y venta con su factor a la unidad base y sus códigos. */
-export function EditorPresentaciones({ filas, unidades, unidadBase, pesoKgBase, onCambiar, errores, bloqueadoComercial, bloqueadoCodigos }: Props) {
+export function EditorPresentaciones({ filas, unidades, unidadBase, pesoKgBase, onCambiar, errores, bloqueadoComercial, bloqueadoCodigos, esKit = false }: Props) {
   const cambiar = (i: number, parcial: Partial<FilaPresentacion>) =>
     onCambiar(
       filas.map((f, n) => {
@@ -61,7 +63,7 @@ export function EditorPresentaciones({ filas, unidades, unidadBase, pesoKgBase, 
   const agregar = () =>
     onCambiar([
       ...filas,
-      { clave: claveNueva(), unidadId: libres[0]?.id ?? '', factor: '', esCompra: true, esVenta: false, predeterminadaVenta: false, estado: 'ACTIVO', codigos: [], esBase: false, enUso: false },
+      { clave: claveNueva(), unidadId: libres[0]?.id ?? '', factor: '', esCompra: !esKit, esVenta: esKit, predeterminadaVenta: false, estado: 'ACTIVO', codigos: [], esBase: false, enUso: false },
     ]);
 
   return (
@@ -148,7 +150,8 @@ export function EditorPresentaciones({ filas, unidades, unidadBase, pesoKgBase, 
                       )}
                     </td>
                     <td className={cn(td, 'space-y-1.5 pt-3')}>
-                      <Casilla etiqueta="Compra" checked={f.esCompra} disabled={bloqueadoComercial || inactiva} onChange={(e) => cambiar(i, { esCompra: e.target.checked })} />
+                      <Casilla etiqueta="Compra" checked={f.esCompra} disabled={bloqueadoComercial || inactiva || esKit} onChange={(e) => cambiar(i, { esCompra: e.target.checked })} />
+                      {err('esCompra') && <p className="text-[11px] text-nh-danger">{err('esCompra')}</p>}
                       <Casilla
                         etiqueta="Venta"
                         checked={f.esVenta}

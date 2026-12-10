@@ -1,8 +1,11 @@
 import type {
-  EstadoProducto, EstadoRegistro, FiltroProductos, Impuesto, Marca, NuevaCategoriaValidada, ProductoDetalle, ProductoResumen, UnidadMedida,
+  EstadoProducto, EstadoRegistro, FiltroProductos, Impuesto, Marca, NuevaCategoriaValidada, ProductoDetalle, ProductoRef, ProductoResumen, TipoRelacion,
+  UnidadMedida,
 } from '@nohemi/contracts';
 import type { z } from 'zod';
-import type { PlanPresentaciones, PresentacionActual, PresentacionEntradaNormalizada } from '../dominio/catalogo';
+import type {
+  ComponenteSolicitado, ContextoKit, PlanPresentaciones, PresentacionActual, PresentacionEntradaNormalizada, RelacionesActuales,
+} from '../dominio/catalogo';
 
 export interface FilaCategoria {
   readonly id: string;
@@ -79,7 +82,23 @@ export interface ProductosRepositorio {
     readonly sku: string | null;
     readonly productoId: string | null;
   }): Promise<ContextoValidacion>;
-  crear(sku: string, unidadBaseId: string, d: DatosProducto, presentaciones: readonly PresentacionEntradaNormalizada[]): Promise<{ id: string }>;
+  crear(
+    sku: string,
+    unidadBaseId: string,
+    esKit: boolean,
+    d: DatosProducto,
+    presentaciones: readonly PresentacionEntradaNormalizada[],
+    componentes: readonly ComponenteSolicitado[],
+  ): Promise<{ id: string }>;
+  /** Componentes solicitados y decimales de la unidad base del kit (RF-07). */
+  contextoKit(d: { readonly componenteIds: readonly string[]; readonly unidadBaseId: string; readonly kitId: string | null }): Promise<ContextoKit>;
+  /** Componentes del kit con sus saldos en las bodegas que facturan. */
+  existenciasKit(kitId: string): Promise<{
+    componentes: { id: string; sku: string; nombre: string; cantidad: string }[];
+    bodegas: { id: string; codigo: string; nombre: string; sucursal: string }[];
+    /** clave `${productoId}|${bodegaId}` */
+    saldos: Map<string, { disponible: string; bloqueado: boolean }>;
+  }>;
   presentacionesActuales(productoId: string): Promise<PresentacionActual[]>;
   /** Aplica todo en una transacción; 'conflicto' si `version` ya no es la vigente. */
   guardarEdicion(
@@ -88,8 +107,24 @@ export interface ProductosRepositorio {
     d: DatosProducto & { readonly estado: EstadoProducto },
     presentaciones: readonly PresentacionEntradaNormalizada[],
     plan: PlanPresentaciones,
+    /** null = no es kit: la composición no se toca. */
+    componentes: readonly ComponenteSolicitado[] | null,
   ): Promise<'ok' | 'conflicto'>;
+}
+
+export interface RelacionesRepositorio {
+  /** En orden de prioridad. */
+  listar(productoId: string): Promise<{ sustitutos: ProductoRef[]; complementarios: ProductoRef[] }>;
+  actuales(productoId: string): Promise<RelacionesActuales>;
+  producto(id: string): Promise<{ id: string; sku: string; estado: string } | null>;
+  contarSustitutos(productoId: string): Promise<number>;
+  /** Los sustitutos se guardan en ambos sentidos. */
+  agregar(origenId: string, destinoId: string, tipo: TipoRelacion): Promise<void>;
+  /** false si el vínculo no existía. */
+  quitar(origenId: string, destinoId: string, tipo: TipoRelacion): Promise<boolean>;
+  ordenar(origenId: string, tipo: TipoRelacion, ids: readonly string[]): Promise<void>;
 }
 
 export const MAESTROS = Symbol('MAESTROS');
 export const PRODUCTOS = Symbol('PRODUCTOS');
+export const RELACIONES = Symbol('RELACIONES');
