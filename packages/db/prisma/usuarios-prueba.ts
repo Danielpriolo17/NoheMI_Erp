@@ -4,6 +4,7 @@
  * Crea o restablece:
  *   cajera1   · CAJERO                       · sin facultad de autorizar
  *   contador1 · CONTADOR + supervisor        · autoriza caja, devoluciones y cupos (no anulaciones)
+ *   bodega1   · BODEGUERO                    · propone ajustes y edita datos logísticos; sin costos
  * Contraseña: PRUEBA_CLAVE en packages/db/.env (por defecto "Prueba#Ferre2026").
  */
 import 'dotenv/config';
@@ -13,6 +14,7 @@ import { crearPrismaClient } from '../src/index';
 const USUARIOS = [
   { username: 'cajera1', nombre: 'Cajera de prueba', rol: 'CAJERO', esSupervisor: false },
   { username: 'contador1', nombre: 'Contador de prueba', rol: 'CONTADOR', esSupervisor: true },
+  { username: 'bodega1', nombre: 'Bodeguero de prueba', rol: 'BODEGUERO', esSupervisor: false },
 ] as const;
 
 async function main(): Promise<void> {
@@ -49,7 +51,7 @@ async function main(): Promise<void> {
       });
       console.log(`✔ ${u.username.padEnd(10)} ${u.rol}${u.esSupervisor ? ' + supervisor' : ''}`);
     }
-    console.log(`Contraseña de ambos: ${process.env.PRUEBA_CLAVE ? '(la de PRUEBA_CLAVE)' : clave}`);
+    console.log(`Contraseña de todos: ${process.env.PRUEBA_CLAVE ? '(la de PRUEBA_CLAVE)' : clave}`);
   } finally {
     await prisma.$disconnect();
   }

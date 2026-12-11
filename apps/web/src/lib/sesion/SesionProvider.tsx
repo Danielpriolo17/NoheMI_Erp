@@ -22,6 +22,10 @@ interface ContextoSesion {
   tienePermiso(codigo: string): boolean;
   /** Alcance del permiso (PROPIO, SUCURSAL o GLOBAL); null si no lo tiene. */
   alcance(codigo: string): AlcancePermiso | null;
+  /** Capacidad de campo (campo:ver_costos…): qué datos sensibles puede ver. */
+  tieneCapacidad(codigo: string): boolean;
+  /** Id del usuario autenticado (null si no hay sesión). */
+  usuarioId: string | null;
 }
 
 const Contexto = createContext<ContextoSesion | null>(null);
@@ -85,6 +89,8 @@ export function SesionProvider({ children }: { children: ReactNode }) {
       marcarAnonimo,
       tienePermiso: (codigo) => sesion.estado === 'autenticado' && codigo in sesion.sesion.permisos,
       alcance: (codigo) => (sesion.estado === 'autenticado' ? (sesion.sesion.permisos[codigo] ?? null) : null),
+      tieneCapacidad: (codigo) => sesion.estado === 'autenticado' && sesion.sesion.capacidades.includes(codigo),
+      usuarioId: sesion.estado === 'autenticado' ? sesion.sesion.usuario.id : null,
     }),
     [sesion, iniciar, cerrar, refrescar, marcarAnonimo],
   );

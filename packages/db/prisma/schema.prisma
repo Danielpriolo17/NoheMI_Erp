@@ -15,7 +15,7 @@
 // =============================================================================
 
 generator client {
-  provider     = "prisma-client"
+  provider = "prisma-client"
   output       = "../src/generated/prisma"
   moduleFormat = "cjs"
 }
@@ -266,6 +266,7 @@ enum MotivoAjuste {
   STOCK_FANTASMA
   CONTEO_CICLICO
   CONCILIACION_CONTINGENCIA
+  INVENTARIO_INICIAL
 
   @@schema("public")
 }
@@ -693,6 +694,7 @@ model Bodega {
   preventa_lineas     PreventaLinea[]
   recepcions          Recepcion[]
   series              Serie[]
+  serie_movimientos   SerieMovimiento[]
   terminals           Terminal[]
   traslado_destino    Traslado[]          @relation("TrasladoDestino")
   traslado_origen     Traslado[]          @relation("TrasladoOrigen")
@@ -789,6 +791,7 @@ model Usuario {
   pagos                  Pago[]
   periodo_contables      PeriodoContable[]
   periodo_nominas        PeriodoNomina[]
+  serie_movimientos      SerieMovimiento[]
   prestamos              Prestamo[]
   preventas              Preventa[]
   proveedor_creador      Proveedor[]            @relation("ProveedorCreador")
@@ -1342,6 +1345,7 @@ model KardexMovimiento {
   terminal Terminal? @relation(fields: [terminal_id], references: [id])
 
   @@index([producto_id, bodega_id, id])
+  @@index([producto_id, bodega_id, fecha_contable, id], map: "kardex_producto_fecha_idx")
   @@index([documento_tipo, documento_id])
   @@index([fecha_contable])
   @@map("kardex_movimiento")
@@ -1415,8 +1419,34 @@ model Serie {
   factura_linea   FacturaLinea?   @relation(fields: [factura_linea_id], references: [id])
   orden_salida    OrdenSalida?    @relation(fields: [orden_salida_id], references: [id])
 
+  // — relaciones inversas —
+  movimientos SerieMovimiento[]
+
   @@unique([producto_id, numero])
   @@map("serie")
+  @@schema("public")
+}
+
+/// Bitácora inalterable de cada número de serie (certificado de trazabilidad RF-09)
+model SerieMovimiento {
+  id               BigInt        @id @default(autoincrement())
+  serie_id         String        @db.Uuid
+  estado_anterior  EstadoSerie?
+  estado_nuevo     EstadoSerie
+  bodega_id        String?       @db.Uuid
+  documento_tipo   TipoDocumento
+  documento_id     String        @db.Uuid
+  documento_numero String        @db.VarChar(40)
+  usuario_id       String        @db.Uuid
+  creado_en        DateTime      @default(now()) @db.Timestamptz(3)
+
+  serie   Serie   @relation(fields: [serie_id], references: [id])
+  bodega  Bodega? @relation(fields: [bodega_id], references: [id])
+  usuario Usuario @relation(fields: [usuario_id], references: [id])
+
+  @@index([serie_id, id], map: "serie_movimiento_serie_idx")
+  @@index([documento_tipo, documento_id], map: "serie_movimiento_documento_idx")
+  @@map("serie_movimiento")
   @@schema("public")
 }
 
@@ -1816,8 +1846,9 @@ model AjusteLinea {
   id             String  @id @default(uuid(7)) @db.Uuid
   ajuste_id      String  @db.Uuid
   producto_id    String  @db.Uuid
-  cantidad_base  Decimal @db.Decimal(18, 4) /// con signo: + sobrante, − faltante
-  costo_unitario Decimal @db.Decimal(18, 6)
+  cantidad_base  Decimal  @db.Decimal(18, 4) /// con signo: + sobrante, − faltante
+  costo_unitario Decimal? @db.Decimal(18, 6) /// null = por asignar (lo fija quien aprueba)
+  series         String[] @default([]) @db.VarChar(80) /// números de serie que entran o salen
 
   ajuste   AjusteInventario @relation(fields: [ajuste_id], references: [id])
   producto Producto         @relation(fields: [producto_id], references: [id])

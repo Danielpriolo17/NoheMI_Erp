@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { ArrowRightLeft, Barcode, Boxes, ChevronRight, ClipboardCheck, FolderTree, History, PackagePlus, Truck } from 'lucide-react';
+import { AlertOctagon, ArrowRightLeft, Barcode, Boxes, ChevronRight, ClipboardCheck, ClipboardList, FolderTree, History, PackagePlus, ScissorsLineDashed, Truck, Warehouse } from 'lucide-react';
 import { Badge, Card } from '@nohemi/ui';
 import { Migas } from '@/components/comun/Migas';
 import { ProtegerModulo } from '@/components/sesion/ProtegerModulo';
@@ -22,7 +22,8 @@ function Acceso({ href, icono, titulo, descripcion }: { href: string; icono: Rea
 }
 
 const PENDIENTES = [
-  { titulo: 'Kardex y existencias', descripcion: 'Movimientos valorizados con costo promedio, fraccionamiento, mermas y seriales (RF-06, RF-09).', icono: History, hito: 'Hito 2.2' },
+  { titulo: 'Stock mínimo y sugerencias de compra', descripcion: 'Alertas al cruzar mínimo o máximo por bodega y tablero de quiebres de stock (RF-09).', icono: AlertOctagon, hito: 'Hito 2.2-B' },
+  { titulo: 'Mermas de corte y trazabilidad de series', descripcion: 'Retazos con tope por categoría, apertura de empaques y certificado por número de serie (RF-06, CB-05).', icono: ScissorsLineDashed, hito: 'Hito 2.2-B' },
   { titulo: 'Compras y recepción ciega', descripcion: 'Órdenes de compra, recepción sin cantidades esperadas y novedades (RF-08).', icono: Truck, hito: 'Hito 2.3' },
   { titulo: 'Traslados entre bodegas', descripcion: 'Despacho, mercancía en tránsito y recepción en destino (RF-10).', icono: ArrowRightLeft, hito: 'Hito 2.4' },
   { titulo: 'Conteos cíclicos ABC y ajustes', descripcion: 'Conteo ciego, reconteo por tolerancia y ajustes autorizados (RF-11).', icono: ClipboardCheck, hito: 'Hito 2.5' },
@@ -40,7 +41,7 @@ export default function PaginaInventario() {
         </header>
 
         {tienePermiso('catalogo:leer') && (
-          <ul className="grid gap-3 md:grid-cols-2">
+          <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             <li>
               <Acceso
                 href="/inventario/productos"
@@ -56,6 +57,32 @@ export default function PaginaInventario() {
                   icono={<PackagePlus size={20} strokeWidth={1.75} />}
                   titulo="Nuevo producto"
                   descripcion="Producto o kit, con presentaciones de compra y venta, factores de conversión y códigos (RF-06, RF-07)."
+                />
+              </li>
+            )}
+            <li>
+              <Acceso
+                href="/inventario/existencias"
+                icono={<Warehouse size={20} strokeWidth={1.75} />}
+                titulo="Existencias"
+                descripcion="Saldo por bodega en unidad base y empaques equivalentes, valorizado según su rol (RF-06)."
+              />
+            </li>
+            <li>
+              <Acceso
+                href="/inventario/kardex"
+                icono={<History size={20} strokeWidth={1.75} />}
+                titulo="Kardex valorizado"
+                descripcion="Movimientos inalterables con costo promedio ponderado, exportables a Excel (RF-09)."
+              />
+            </li>
+            {(tienePermiso('ajustes:crear') || tienePermiso('ajustes:leer') || tienePermiso('ajustes:aprobar')) && (
+              <li>
+                <Acceso
+                  href="/inventario/ajustes"
+                  icono={<ClipboardList size={20} strokeWidth={1.75} />}
+                  titulo="Ajustes de inventario"
+                  descripcion="Inventario inicial, mermas, roturas y robos con aprobación de gerencia (RF-11)."
                 />
               </li>
             )}
