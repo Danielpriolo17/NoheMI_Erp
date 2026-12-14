@@ -2,28 +2,32 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { AlertOctagon, AlertTriangle, Bell, CheckCircle2 } from 'lucide-react';
-import { ListaAlertasFiscales } from '@nohemi/contracts';
+import { AlertOctagon, AlertTriangle, Bell, CheckCircle2, PackageX } from 'lucide-react';
+import { ListaAlertasFiscales, ResumenAlertasStock } from '@nohemi/contracts';
 import { IconButton } from '@nohemi/ui';
 import { useRecurso } from '@/hooks/useRecurso';
 import { EVENTO_ALERTAS } from '@/lib/alertas/eventos';
+import { NIVELES_STOCK, formatoCantidadInv } from '@/lib/inventario';
 import { useSesion } from '@/lib/sesion/SesionProvider';
 import { useTelemetria } from '@/lib/telemetria';
 
 /** Cada cuánto se reconsultan las alertas fiscales (además de al volver a la pestaña). */
 const REFRESCO_MS = 5 * 60_000;
 
-/** Campana del header: alertas fiscales preventivas (RF-03) y antifraude (RF-31). */
+/** Campana del header: alertas fiscales preventivas (RF-03), de stock (RF-09) y antifraude (RF-31). */
 export function CentroAlertas() {
   const { tienePermiso } = useSesion();
   const { alertasPendientes } = useTelemetria();
   const fiscales = useRecurso(tienePermiso('fiscal:leer') ? '/fiscal/alertas' : null, ListaAlertasFiscales);
+  const stock = useRecurso(tienePermiso('compras:leer') ? '/inventario/alertas-stock' : null, ResumenAlertasStock);
   const [abierto, setAbierto] = useState(false);
   const idPanel = useId();
   const raiz = useRef<HTMLDivElement>(null);
-  const { recargar } = fiscales;
+  const { recargar: recargarFiscales } = fiscales;
+  const { recargar: recargarStock } = stock;
 
   useEffect(() => {
+    const recargar = () => Promise.all([recargarFiscales(), recargarStock()]);
     const id = window.setInterval(() => void recargar(), REFRESCO_MS);
     const alVolver = () => document.visibilityState === 'visible' && void recargar();
     const alCambiar = () => void recargar();
@@ -34,7 +38,7 @@ export function CentroAlertas() {
       document.removeEventListener('visibilitychange', alVolver);
       window.removeEventListener(EVENTO_ALERTAS, alCambiar);
     };
-  }, [recargar]);
+  }, [recargarFiscales, recargarStock]);
 
   useEffect(() => {
     if (!abierto) return;
@@ -49,7 +53,11 @@ export function CentroAlertas() {
   }, [abierto]);
 
   const alertas = fiscales.datos?.elementos ?? [];
-  const total = alertas.length + alertasPendientes;
+  const s = stock.datos;
+  // La campana cuenta lo urgente: agotados y bajo el mínimo (reorden y excesos se ven en el tablero)
+  const urgentesStock = s ? s.agotados + s.bajoMinimo : 0;
+  const total = alertas.length + urgentesStock + alertasPendientes;
+  const elementosStock = (s?.elementos ?? []).filter((a) => a.nivel !== 'SOBRE_MAXIMO').slice(0, 5);
 
   return (
     <div ref={raiz} className="relative">
@@ -88,6 +96,46 @@ export function CentroAlertas() {
                 </span>
               </Link>
             ))}
+            {s && (urgentesStock > 0 || s.reorden > 0) && (
+              <>
+                <Link
+                  href="/inventario/reposicion"
+                  onClick={() => setAbierto(false)}
+                  className="flex gap-2.5 border-b border-nh-border px-4 py-2.5 hover:bg-white/5"
+                >
+                  <PackageX size={15} className={urgentesStock > 0 ? 'mt-0.5 shrink-0 text-nh-danger' : 'mt-0.5 shrink-0 text-nh-warning'} aria-hidden />
+                  <span className="min-w-0">
+                    <span className="block text-[13px] font-medium text-nh-strong">Stock por reponer</span>
+                    <span className="block text-[12px] text-nh-muted">
+                      {[
+                        s.agotados && `${s.agotados} agotado${s.agotados === 1 ? '' : 's'}`,
+                        s.bajoMinimo && `${s.bajoMinimo} bajo el mínimo`,
+                        s.reorden && `${s.reorden} en punto de reorden`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}{' '}
+                      · Ver sugerencias de compra
+                    </span>
+                  </span>
+                </Link>
+                {elementosStock.map((a) => (
+                  <Link
+                    key={`${a.producto.id}|${a.bodega.id}`}
+                    href={`/inventario/productos/${a.producto.id}`}
+                    onClick={() => setAbierto(false)}
+                    className="flex items-center gap-2 border-b border-nh-border py-1.5 pl-10 pr-4 text-[12px] hover:bg-white/5"
+                  >
+                    <span className="min-w-0 flex-1 truncate">
+                      <span className="font-mono text-nh-strong">{a.producto.sku}</span> <span className="text-nh-muted">{a.bodega.codigo}</span>
+                    </span>
+                    <span className={a.nivel === 'REORDEN' ? 'shrink-0 text-nh-warning' : 'shrink-0 text-nh-danger'}>{NIVELES_STOCK[a.nivel].etiqueta}</span>
+                    <span className="w-16 shrink-0 text-right font-mono tabular-nums text-nh-muted">
+                      {formatoCantidadInv(a.disponible)} {a.producto.unidadBase}
+                    </span>
+                  </Link>
+                ))}
+              </>
+            )}
             {alertasPendientes > 0 && (
               <p className="flex items-center gap-2 px-4 py-2.5 text-[13px]">
                 <AlertOctagon size={15} className="text-nh-danger" aria-hidden /> {alertasPendientes} alertas antifraude por revisar

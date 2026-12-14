@@ -15,6 +15,7 @@ import { formatoPesos } from '@/lib/formato';
 import { erroresDeApi, erroresPorCampo } from '@/lib/formularios';
 import { useSesion } from '@/lib/sesion/SesionProvider';
 import { ExistenciasCard } from '@/components/inventario/ExistenciasCard';
+import { ParametrosStockCard } from '@/components/inventario/ParametrosStockCard';
 import { DisponibilidadKitCard } from './DisponibilidadKitCard';
 import { EditorAtributos, type FilaAtributo, atributosDeFilas, erroresAtributos } from './EditorAtributos';
 import { EditorComponentes, type FilaComponente } from './EditorComponentes';
@@ -481,6 +482,7 @@ export function FichaProducto({ producto, maestros, onGuardado, onRecargar, avis
           </Seccion>
 
           {!nuevo && !producto.esKit && <ExistenciasCard productoId={producto.id} unidadBase={producto.unidadBase.codigo} />}
+          {!nuevo && !producto.esKit && <ParametrosStockCard productoId={producto.id} />}
           {!nuevo && producto.esKit && <DisponibilidadKitCard kitId={producto.id} />}
           {!nuevo && producto.usadoEnKits.length > 0 && (
             <Card icono={<Layers size={20} strokeWidth={1.75} />} titulo="Incluido en kits" descripcion="No se puede inactivar mientras estos kits estén vigentes.">

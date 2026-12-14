@@ -1,4 +1,4 @@
-import type { BodegaRef, Existencia, FiltroAjustes, ListaBodegas, MovimientoKardex } from '@nohemi/contracts';
+import type { BodegaRef, CertificadoSerie, Existencia, FiltroAjustes, ListaBodegas, MovimientoKardex, SerieResumen } from '@nohemi/contracts';
 import type { DomainError, Result } from '@nohemi/domain-core';
 import type { ContextoPropuesta, LineaPropuesta, MotivoAjusteManual, ProductoAjustable } from '../dominio/ajustes';
 import type { Naturaleza } from '../dominio/kardex';
@@ -174,3 +174,108 @@ export interface AjustesRepositorio {
 
 export const CONSULTAS_INVENTARIO = Symbol('CONSULTAS_INVENTARIO');
 export const AJUSTES = Symbol('AJUSTES');
+
+// — Reposición: parámetros de stock, alertas y sugerencias (RF-08 / RF-09) —
+
+export interface ParametrosStockValidados {
+  readonly stockMinimo: string;
+  readonly stockMaximo: string;
+  readonly diasReposicion: number;
+}
+
+export interface FilaReposicion {
+  readonly producto: {
+    readonly id: string;
+    readonly sku: string;
+    readonly nombre: string;
+    readonly unidadBase: string;
+    readonly decimales: number;
+    readonly marca: string | null;
+    readonly categoria: string;
+    readonly cpp: string;
+    readonly costoUltimo: string;
+  };
+  readonly bodega: BodegaRef;
+  readonly fisico: string;
+  readonly disponible: string;
+  readonly stockMinimo: string;
+  readonly stockMaximo: string;
+  readonly diasReposicion: number;
+  /** Salidas por venta y merma en la ventana de historia. */
+  readonly salidasPeriodo: string;
+  /** Pendiente en órdenes de compra aprobadas (Hito 2.3; hoy 0). */
+  readonly porRecibir: string;
+  /** Empaque de compra más grande (factor entero > 1); null = se compra en unidad base. */
+  readonly empaqueCompra: { readonly codigo: string; readonly factor: string } | null;
+}
+
+export interface ReposicionRepositorio {
+  producto(id: string): Promise<{ unidadBase: { codigo: string; decimales: number } } | null>;
+  parametrosProducto(productoId: string): Promise<
+    { bodega: BodegaRef & { sucursal: string; sucursalId: string }; stockMinimo: string; stockMaximo: string; diasReposicion: number; disponible: string; fisico: string }[]
+  >;
+  guardarParametros(productoId: string, bodegaId: string, p: ParametrosStockValidados): Promise<ParametrosStockValidados | null>;
+  /** Solo filas con algún parámetro definido, de productos no inactivos. */
+  parametrizadas(f: { bodegaId?: string | undefined; categoriaId?: string | undefined; q?: string | undefined }, diasHistoria: number): Promise<FilaReposicion[]>;
+}
+
+// — Merma de corte y apertura de empaques (CB-05) —
+
+export interface ContextoMermaPersistido {
+  readonly producto: {
+    readonly sku: string;
+    readonly esKit: boolean;
+    readonly controlaSerie: boolean;
+    readonly estado: string;
+    readonly decimales: number;
+    readonly unidadBase: string;
+    readonly categoria: string;
+    readonly topePct: string;
+  };
+  readonly empaque: { readonly codigo: string; readonly factor: string } | null;
+  readonly acumulado: { readonly salidasMes: string; readonly mermaMes: string; readonly umbralSuperado: boolean };
+}
+
+export interface MermasRepositorio {
+  contexto(productoId: string, presentacionId: string | null, periodo: number): Promise<ContextoMermaPersistido | null>;
+  /** Documento de merma (ajuste MERMA_CORTE aprobado por política CB-05) + Kardex en una transacción. */
+  registrar(d: {
+    bodegaId: string;
+    productoId: string;
+    cantidad: string;
+    justificacion: string;
+    usuarioId: string;
+    terminalId: string | null;
+    fechaContable: string;
+    ahora: Date;
+  }): Promise<Result<{ id: string; numero: string }, DomainError>>;
+  /** Fuera de la transacción revertida: marca el SKU y abre la alerta para auditoría. */
+  notificarExceso(d: {
+    productoId: string;
+    periodo: number;
+    sucursalId: string;
+    usuarioId: string;
+    detalle: Record<string, unknown>;
+  }): Promise<void>;
+  acumulado(productoId: string, periodo: number): Promise<{ salidas: string; merma: string }>;
+  control(periodo: number, soloExcedidas: boolean): Promise<
+    {
+      producto: { id: string; sku: string; nombre: string; unidadBase: string };
+      categoria: { nombre: string; topeMermaPct: string };
+      salidas: string;
+      merma: string;
+      umbralSuperado: boolean;
+    }[]
+  >;
+}
+
+// — Trazabilidad de series (RF-09) —
+
+export interface SeriesRepositorio {
+  listar(f: { q?: string | undefined; productoId?: string | undefined; estado?: string | undefined }, limite: number): Promise<SerieResumen[]>;
+  certificado(id: string): Promise<Omit<CertificadoSerie, 'emitidoEn'> | null>;
+}
+
+export const REPOSICION = Symbol('REPOSICION');
+export const MERMAS = Symbol('MERMAS');
+export const SERIES = Symbol('SERIES');
