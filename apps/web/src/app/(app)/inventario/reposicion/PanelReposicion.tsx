@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import { AlertTriangle, Download, PackageSearch, RefreshCw, Search, ShoppingCart } from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { AlertTriangle, Download, FilePlus2, PackageSearch, RefreshCw, Search, ShoppingCart } from 'lucide-react';
 import { ListaBodegas, MaestrosCatalogo, ResultadoSugerencias } from '@nohemi/contracts';
 import { Alerta, Badge, Boton, Card, Casilla, IconButton, KpiRow, Selector, cn } from '@nohemi/ui';
 import { Migas } from '@/components/comun/Migas';
@@ -11,13 +11,20 @@ import { useDiferido } from '@/hooks/useDiferido';
 import { useRecurso } from '@/hooks/useRecurso';
 import { rutaProducto } from '@/lib/catalogo';
 import { formatoEntero, formatoPesos } from '@/lib/formato';
+import { guardarOcDesdeSugerencias } from '@/lib/compras';
 import { NIVELES_STOCK, formatoCantidadInv } from '@/lib/inventario';
+import { useSesion } from '@/lib/sesion/SesionProvider';
 
 const th = 'px-2 py-2 font-medium first:pl-4 last:pr-4';
 const td = 'px-2 py-2 align-top first:pl-4 last:pr-4';
 
 /** RF-09 · Quiebres de stock frente a mínimo, máximo y días de reposición, con la compra sugerida. */
 export function PanelReposicion() {
+  const router = useRouter();
+  const { tienePermiso } = useSesion();
+  const generaOc = tienePermiso('compras:crear');
+  const [seleccion, setSeleccion] = useState<ReadonlySet<string>>(new Set());
+  const [errorOc, setErrorOc] = useState<string | null>(null);
   const parametros = useSearchParams();
   const [q, setQ] = useState(() => parametros.get('q') ?? '');
   const [bodegaId, setBodegaId] = useState(() => parametros.get('bodega') ?? '');
@@ -46,6 +53,44 @@ export function PanelReposicion() {
   }, [qDiferido, bodegaId, categoriaId, conExceso]);
 
   const filas = sugerencias.datos?.elementos ?? [];
+  const comprables = filas.filter((f) => f.sugeridoBase !== null);
+  const clave = (f: (typeof filas)[number]) => `${f.producto.id}|${f.bodega.id}`;
+  const elegidas = comprables.filter((f) => seleccion.has(clave(f)));
+  const alternar = (k: string) =>
+    setSeleccion((x) => {
+      const n = new Set(x);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
+
+  /** RF-08 · Solicitud de compra desde el punto de reorden: lleva lo elegido al formulario de OC. */
+  const generarOrden = () => {
+    setErrorOc(null);
+    const sucursalDe = new Map((bodegas.datos ?? []).map((b) => [b.id, b.sucursalId]));
+    const sedes = new Set(elegidas.map((f) => sucursalDe.get(f.bodega.id)));
+    if (sedes.size > 1) {
+      setErrorOc('Elija sugerencias de una sola sede: cada orden de compra se recibe en un almacén.');
+      return;
+    }
+    // El mismo producto en varias bodegas de la sede se compra en una sola línea
+    const porProducto = new Map<string, { productoId: string; cantidadBase: number; empaque: string | null }>();
+    for (const f of elegidas) {
+      const actual = porProducto.get(f.producto.id);
+      porProducto.set(f.producto.id, {
+        productoId: f.producto.id,
+        cantidadBase: (actual?.cantidadBase ?? 0) + Number(f.sugeridoBase),
+        empaque: actual?.empaque ?? f.sugeridoEmpaques?.codigo ?? null,
+      });
+    }
+    const primera = elegidas[0];
+    if (!primera) return;
+    guardarOcDesdeSugerencias({
+      bodegaId: primera.bodega.id,
+      items: [...porProducto.values()].map((x) => ({ ...x, cantidadBase: String(x.cantidadBase) })),
+    });
+    router.push('/inventario/compras/nueva');
+  };
   const contar = (...niveles: string[]) => filas.filter((f) => niveles.includes(f.nivel)).length;
   const conCostos = sugerencias.datos?.totalEstimado !== undefined;
 
@@ -67,7 +112,13 @@ export function PanelReposicion() {
             Exportar CSV
           </Boton>
         </a>
+        {generaOc && (
+          <Boton icono={<FilePlus2 size={15} />} disabled={elegidas.length === 0} onClick={generarOrden}>
+            Generar orden de compra{elegidas.length ? ` (${elegidas.length})` : ''}
+          </Boton>
+        )}
       </header>
+      {errorOc && <Alerta tono="peligro" icono={<AlertTriangle size={15} />}>{errorOc}</Alerta>}
 
       <KpiRow
         items={[
@@ -139,6 +190,17 @@ export function PanelReposicion() {
             <table className="w-full min-w-1080px text-left text-[12px] tabular-nums">
               <thead className="border-y border-nh-border bg-nh-canvas/60 text-[11px] uppercase tracking-wider text-nh-muted">
                 <tr>
+                  {generaOc && (
+                    <th scope="col" className={cn(th, 'w-8')}>
+                      <input
+                        type="checkbox"
+                        aria-label="Elegir todas las sugerencias con compra"
+                        checked={comprables.length > 0 && elegidas.length === comprables.length}
+                        onChange={(e) => setSeleccion(e.target.checked ? new Set(comprables.map(clave)) : new Set())}
+                        className="size-4 accent-nh-primary-bright"
+                      />
+                    </th>
+                  )}
                   <th scope="col" className={th}>Producto</th>
                   <th scope="col" className={th}>Bodega</th>
                   <th scope="col" className={th}>Estado</th>
@@ -156,7 +218,20 @@ export function PanelReposicion() {
                   const u = f.producto.unidadBase;
                   const nivel = NIVELES_STOCK[f.nivel];
                   return (
-                    <tr key={`${f.producto.id}|${f.bodega.id}`} className="text-nh-text hover:bg-white/0.03">
+                    <tr key={clave(f)} className={cn('text-nh-text hover:bg-white/0.03', seleccion.has(clave(f)) && 'bg-nh-primary/10')}>
+                      {generaOc && (
+                        <td className={td}>
+                          {f.sugeridoBase !== null && (
+                            <input
+                              type="checkbox"
+                              aria-label={`Incluir ${f.producto.sku} de ${f.bodega.codigo} en la orden de compra`}
+                              checked={seleccion.has(clave(f))}
+                              onChange={() => alternar(clave(f))}
+                              className="mt-0.5 size-4 accent-nh-primary-bright"
+                            />
+                          )}
+                        </td>
+                      )}
                       <td className={cn(td, 'max-w-300px')}>
                         <Link href={rutaProducto(f.producto.id)} className="font-mono font-semibold text-nh-strong hover:underline">
                           {f.producto.sku}

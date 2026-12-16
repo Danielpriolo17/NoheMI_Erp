@@ -8,3 +8,4 @@ export * from './kits';
 export * from './inventario';
 export * from './merma';
 export * from './precios';
+export * from './identificacion';

@@ -7,6 +7,7 @@ import { RedisModule } from './infra/redis/redis.module';
 import { AuditoriaModule } from './modulos/auditoria/auditoria.module';
 import { AutorizacionModule } from './modulos/autorizacion/autorizacion.module';
 import { CatalogoModule } from './modulos/catalogo/catalogo.module';
+import { ComprasModule } from './modulos/compras/compras.module';
 import { InventarioModule } from './modulos/inventario/inventario.module';
 import { FiscalModule } from './modulos/fiscal/fiscal.module';
 import { IdentidadModule } from './modulos/identidad/identidad.module';
@@ -25,6 +26,7 @@ import { TerminalesModule } from './modulos/terminales/terminales.module';
     TerminalesModule,
     CatalogoModule,
     InventarioModule,
+    ComprasModule,
     SaludModule,
   ],
   providers: [{ provide: APP_FILTER, useClass: FiltroErrores }],

@@ -1,7 +1,7 @@
 /**
  * E2E · RF-03 Consecutivos fiscales y RF-04 Terminales, sobre PostgreSQL y Redis reales.
  */
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { crearPrismaClient, type PrismaClient } from '@nohemi/db';
@@ -15,6 +15,12 @@ import { Argon2Hasher } from '../src/modulos/identidad/infraestructura/argon2.ha
 const ORIGEN = { origin: 'http://localhost:3000' };
 const CLAVE = 'ClaveDePrueba#2026';
 const sufijo = () => randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
+/**
+ * Prefijo DIAN de prueba (máx. 4 caracteres) con 36⁴ ≈ 1,7 millones de combinaciones. Los números
+ * de un prefijo nunca se reutilizan, ni inactivos: un prefijo corto repetido entre corridas choca.
+ */
+const ALFABETO = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+const prefijoAleatorio = () => Array.from({ length: 4 }, () => ALFABETO[randomInt(ALFABETO.length)]).join('');
 const enDias = (n: number) => fechaLocal(new Date(Date.now() + n * 86_400_000), 'America/Bogota');
 
 let app: NestFastifyApplication;
@@ -141,7 +147,7 @@ describe('Terminales (RF-04)', () => {
 });
 
 describe('Resoluciones y consecutivos (RF-03)', () => {
-  const prefijo = sufijo().slice(0, 4);
+  const prefijo = prefijoAleatorio();
   let resolucionId: string;
   let terminalId: string;
   let consecutivoCaja: string;
@@ -178,7 +184,9 @@ describe('Resoluciones y consecutivos (RF-03)', () => {
     expect((await crearConsecutivo({ ...caja, resolucionId: undefined })).json().campos[0].ruta).toBe('resolucionId');
     expect((await crearConsecutivo({ ...caja, siguiente: 50 })).json().campos[0].ruta).toBe('siguiente');
 
-    const remision = await crearConsecutivo({ tipoDocumento: 'REMISION', prefijo: `R${prefijo.slice(0, 3)}`, alcance: 'SUCURSAL', sucursalId, rangoDesde: 1, rangoHasta: 999999 });
+    // Bloque de 1.000 números al azar: aun con el mismo prefijo, dos corridas casi nunca se cruzan
+    const desde = 1 + randomInt(999) * 1000;
+    const remision = await crearConsecutivo({ tipoDocumento: 'REMISION', prefijo: prefijoAleatorio(), alcance: 'SUCURSAL', sucursalId, rangoDesde: desde, rangoHasta: desde + 999 });
     expect(remision.statusCode).toBe(201);
 
     const consecutivos = (await llamar('GET', admin, '/fiscal/consecutivos')).json().elementos;

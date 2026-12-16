@@ -1534,6 +1534,7 @@ model ProveedorProducto {
   producto  Producto  @relation(fields: [producto_id], references: [id])
 
   @@id([proveedor_id, producto_id])
+  @@index([producto_id], map: "proveedor_producto_producto_idx")
   @@map("proveedor_producto")
   @@schema("public")
 }
@@ -1568,6 +1569,7 @@ model OrdenCompra {
   recepcions          Recepcion[]
 
   @@index([proveedor_id, fecha])
+  @@index([estado, bodega_id, fecha], map: "orden_compra_estado_idx")
   @@map("orden_compra")
   @@schema("public")
 }
@@ -1592,6 +1594,7 @@ model OrdenCompraLinea {
   // — relaciones inversas —
   recepcion_lineas RecepcionLinea[]
 
+  @@unique([orden_compra_id, producto_id], map: "oc_linea_producto_unica")
   @@index([orden_compra_id])
   @@map("orden_compra_linea")
   @@schema("public")

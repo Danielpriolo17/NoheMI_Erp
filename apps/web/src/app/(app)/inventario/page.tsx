@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { ArrowRightLeft, Barcode, Boxes, ChevronRight, ClipboardCheck, ClipboardList, Fingerprint, FolderTree, History, PackagePlus, Scissors, ScissorsLineDashed, ShoppingCart, Truck, Warehouse } from 'lucide-react';
+import { ArrowRightLeft, Barcode, Boxes, ChevronRight, ClipboardCheck, ClipboardList, FileText, Fingerprint, FolderTree, History, PackageCheck, PackagePlus, Scissors, ScissorsLineDashed, ShoppingCart, Truck, Warehouse } from 'lucide-react';
 import { Badge, Card } from '@nohemi/ui';
 import { Migas } from '@/components/comun/Migas';
 import { ProtegerModulo } from '@/components/sesion/ProtegerModulo';
@@ -22,7 +22,7 @@ function Acceso({ href, icono, titulo, descripcion }: { href: string; icono: Rea
 }
 
 const PENDIENTES = [
-  { titulo: 'Compras y recepción ciega', descripcion: 'Órdenes de compra, recepción sin cantidades esperadas y novedades (RF-08).', icono: Truck, hito: 'Hito 2.3' },
+  { titulo: 'Recepción ciega y acta de discrepancias', descripcion: 'Conteo sin cantidades esperadas, prorrateo de fletes, costo promedio y causación en Cuentas por Pagar (RF-08).', icono: PackageCheck, hito: 'Hito 2.3-B' },
   { titulo: 'Traslados entre bodegas', descripcion: 'Despacho, mercancía en tránsito y recepción en destino (RF-10).', icono: ArrowRightLeft, hito: 'Hito 2.4' },
   { titulo: 'Conteos cíclicos ABC y ajustes', descripcion: 'Conteo ciego, reconteo por tolerancia y ajustes autorizados (RF-11).', icono: ClipboardCheck, hito: 'Hito 2.5' },
 ] as const;
@@ -81,6 +81,26 @@ export default function PaginaInventario() {
                   icono={<ClipboardList size={20} strokeWidth={1.75} />}
                   titulo="Ajustes de inventario"
                   descripcion="Inventario inicial, mermas, roturas y robos con aprobación de gerencia (RF-11)."
+                />
+              </li>
+            )}
+            {tienePermiso('compras:leer') && (
+              <li>
+                <Acceso
+                  href="/inventario/compras"
+                  icono={<FileText size={20} strokeWidth={1.75} />}
+                  titulo="Órdenes de compra"
+                  descripcion="Borrador, aprobación por otro gerente e impresión para el proveedor. La bodega las ve a ciegas (RF-08)."
+                />
+              </li>
+            )}
+            {tienePermiso('compras:leer') && (
+              <li>
+                <Acceso
+                  href="/inventario/proveedores"
+                  icono={<Truck size={20} strokeWidth={1.75} />}
+                  titulo="Proveedores"
+                  descripcion="NIT con dígito de verificación, plazos, tiempos de entrega y descuentos pactados (RF-08)."
                 />
               </li>
             )}

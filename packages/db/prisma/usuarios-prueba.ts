@@ -4,7 +4,8 @@
  * Crea o restablece:
  *   cajera1   · CAJERO                       · sin facultad de autorizar
  *   contador1 · CONTADOR + supervisor        · autoriza caja, devoluciones y cupos (no anulaciones)
- *   bodega1   · BODEGUERO                    · propone ajustes y edita datos logísticos; sin costos
+ *   bodega1   · BODEGUERO                    · propone ajustes, recibe mercancía (ciega); sin costos
+ *   gerente1  · ADMIN                        · segundo gerente: aprueba lo que crea `admin` (SoD)
  * Contraseña: PRUEBA_CLAVE en packages/db/.env (por defecto "Prueba#Ferre2026").
  */
 import 'dotenv/config';
@@ -15,6 +16,7 @@ const USUARIOS = [
   { username: 'cajera1', nombre: 'Cajera de prueba', rol: 'CAJERO', esSupervisor: false },
   { username: 'contador1', nombre: 'Contador de prueba', rol: 'CONTADOR', esSupervisor: true },
   { username: 'bodega1', nombre: 'Bodeguero de prueba', rol: 'BODEGUERO', esSupervisor: false },
+  { username: 'gerente1', nombre: 'Gerente de prueba', rol: 'ADMIN', esSupervisor: true },
 ] as const;
 
 async function main(): Promise<void> {

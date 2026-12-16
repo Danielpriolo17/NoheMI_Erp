@@ -33,7 +33,15 @@ export type BodegaRef = z.infer<typeof BodegaRef>;
 
 /** GET /api/v1/inventario/bodegas — bodegas activas que el usuario puede operar. */
 export const ListaBodegas = z.array(
-  BodegaRef.extend({ sucursal: z.string(), tipo: z.string(), esVirtual: z.boolean(), permiteFacturacion: z.boolean() }),
+  BodegaRef.extend({
+    sucursal: z.string(),
+    sucursalId: z.uuid(),
+    tipo: z.string(),
+    esVirtual: z.boolean(),
+    permiteFacturacion: z.boolean(),
+    /** Recibe mercancía de proveedores (destino de las órdenes de compra). */
+    permiteRecepcion: z.boolean(),
+  }),
 );
 export type ListaBodegas = z.infer<typeof ListaBodegas>;
 

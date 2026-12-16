@@ -6,3 +6,4 @@ export * from './fiscal';
 export * from './terminales';
 export * from './catalogo';
 export * from './inventario';
+export * from './compras';
