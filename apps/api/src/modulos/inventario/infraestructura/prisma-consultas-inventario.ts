@@ -42,10 +42,30 @@ export class PrismaConsultasInventario implements ConsultasInventario {
   async bodegas(): Promise<ListaBodegas> {
     const filas = await this.prisma.cliente.bodega.findMany({
       where: { estado: 'ACTIVO', sucursal: { estado: 'ACTIVO' } },
-      select: { id: true, codigo: true, nombre: true, tipo: true, es_virtual: true, permite_facturacion: true, sucursal: { select: { nombre: true } } },
+      select: {
+        id: true,
+        codigo: true,
+        nombre: true,
+        tipo: true,
+        es_virtual: true,
+        permite_facturacion: true,
+        permite_recepcion: true,
+        sucursal_id: true,
+        sucursal: { select: { nombre: true } },
+      },
       orderBy: [{ sucursal: { nombre: 'asc' } }, { es_virtual: 'asc' }, { codigo: 'asc' }],
     });
-    return filas.map((b) => ({ id: b.id, codigo: b.codigo, nombre: b.nombre, sucursal: b.sucursal.nombre, tipo: b.tipo, esVirtual: b.es_virtual, permiteFacturacion: b.permite_facturacion }));
+    return filas.map((b) => ({
+      id: b.id,
+      codigo: b.codigo,
+      nombre: b.nombre,
+      sucursal: b.sucursal.nombre,
+      sucursalId: b.sucursal_id,
+      tipo: b.tipo,
+      esVirtual: b.es_virtual,
+      permiteFacturacion: b.permite_facturacion,
+      permiteRecepcion: b.permite_recepcion,
+    }));
   }
 
   async bodega(id: string): Promise<(BodegaRef & { sucursalId: string; esVirtual: boolean }) | null> {

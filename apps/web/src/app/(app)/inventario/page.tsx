@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { AlertOctagon, ArrowRightLeft, Barcode, Boxes, ChevronRight, ClipboardCheck, ClipboardList, FolderTree, History, PackagePlus, ScissorsLineDashed, Truck, Warehouse } from 'lucide-react';
+import { ArrowRightLeft, Barcode, Boxes, ChevronRight, ClipboardCheck, ClipboardList, FileText, Fingerprint, FolderTree, History, PackageCheck, PackagePlus, Scissors, ScissorsLineDashed, ShoppingCart, Truck, Warehouse } from 'lucide-react';
 import { Badge, Card } from '@nohemi/ui';
 import { Migas } from '@/components/comun/Migas';
 import { ProtegerModulo } from '@/components/sesion/ProtegerModulo';
@@ -22,9 +22,6 @@ function Acceso({ href, icono, titulo, descripcion }: { href: string; icono: Rea
 }
 
 const PENDIENTES = [
-  { titulo: 'Stock mínimo y sugerencias de compra', descripcion: 'Alertas al cruzar mínimo o máximo por bodega y tablero de quiebres de stock (RF-09).', icono: AlertOctagon, hito: 'Hito 2.2-B' },
-  { titulo: 'Mermas de corte y trazabilidad de series', descripcion: 'Retazos con tope por categoría, apertura de empaques y certificado por número de serie (RF-06, CB-05).', icono: ScissorsLineDashed, hito: 'Hito 2.2-B' },
-  { titulo: 'Compras y recepción ciega', descripcion: 'Órdenes de compra, recepción sin cantidades esperadas y novedades (RF-08).', icono: Truck, hito: 'Hito 2.3' },
   { titulo: 'Traslados entre bodegas', descripcion: 'Despacho, mercancía en tránsito y recepción en destino (RF-10).', icono: ArrowRightLeft, hito: 'Hito 2.4' },
   { titulo: 'Conteos cíclicos ABC y ajustes', descripcion: 'Conteo ciego, reconteo por tolerancia y ajustes autorizados (RF-11).', icono: ClipboardCheck, hito: 'Hito 2.5' },
 ] as const;
@@ -86,6 +83,74 @@ export default function PaginaInventario() {
                 />
               </li>
             )}
+            {tienePermiso('compras:leer') && (
+              <li>
+                <Acceso
+                  href="/inventario/compras"
+                  icono={<FileText size={20} strokeWidth={1.75} />}
+                  titulo="Órdenes de compra"
+                  descripcion="Borrador, aprobación por otro gerente e impresión para el proveedor. La bodega las ve a ciegas (RF-08)."
+                />
+              </li>
+            )}
+            {tienePermiso('recepcion:leer') && (
+              <li>
+                <Acceso
+                  href="/inventario/recepciones"
+                  icono={<PackageCheck size={20} strokeWidth={1.75} />}
+                  titulo="Recepciones"
+                  descripcion="Conteo ciego contra la OC, acta de discrepancias, costo con flete y causación en Cuentas por Pagar (RF-08)."
+                />
+              </li>
+            )}
+            {tienePermiso('compras:leer') && (
+              <li>
+                <Acceso
+                  href="/inventario/proveedores"
+                  icono={<Truck size={20} strokeWidth={1.75} />}
+                  titulo="Proveedores"
+                  descripcion="NIT con dígito de verificación, plazos, tiempos de entrega y descuentos pactados (RF-08)."
+                />
+              </li>
+            )}
+            {tienePermiso('compras:leer') && (
+              <li>
+                <Acceso
+                  href="/inventario/reposicion"
+                  icono={<ShoppingCart size={20} strokeWidth={1.75} />}
+                  titulo="Sugerencias de compra"
+                  descripcion="Quiebres de stock frente a mínimo, máximo y días de reposición, con la compra en empaques (RF-09)."
+                />
+              </li>
+            )}
+            {tienePermiso('ajustes:crear') && (
+              <li>
+                <Acceso
+                  href="/inventario/mermas/nueva"
+                  icono={<Scissors size={20} strokeWidth={1.75} />}
+                  titulo="Registrar merma de corte"
+                  descripcion="Retazos y apertura de empaques, descontados al instante dentro del tope de la categoría (CB-05)."
+                />
+              </li>
+            )}
+            {tienePermiso('ajustes:leer') && (
+              <li>
+                <Acceso
+                  href="/inventario/mermas"
+                  icono={<ScissorsLineDashed size={20} strokeWidth={1.75} />}
+                  titulo="Control de mermas"
+                  descripcion="Merma del mes por SKU frente a su tope y SKU bloqueados por exceso (CB-05)."
+                />
+              </li>
+            )}
+            <li>
+              <Acceso
+                href="/inventario/series"
+                icono={<Fingerprint size={20} strokeWidth={1.75} />}
+                titulo="Números de serie"
+                descripcion="Ubicación, estado y certificado de trazabilidad imprimible por serie (RF-09)."
+              />
+            </li>
             <li>
               <Acceso
                 href="/inventario/etiquetas"

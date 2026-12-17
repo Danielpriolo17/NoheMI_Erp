@@ -1534,6 +1534,7 @@ model ProveedorProducto {
   producto  Producto  @relation(fields: [producto_id], references: [id])
 
   @@id([proveedor_id, producto_id])
+  @@index([producto_id], map: "proveedor_producto_producto_idx")
   @@map("proveedor_producto")
   @@schema("public")
 }
@@ -1568,6 +1569,7 @@ model OrdenCompra {
   recepcions          Recepcion[]
 
   @@index([proveedor_id, fecha])
+  @@index([estado, bodega_id, fecha], map: "orden_compra_estado_idx")
   @@map("orden_compra")
   @@schema("public")
 }
@@ -1592,6 +1594,7 @@ model OrdenCompraLinea {
   // — relaciones inversas —
   recepcion_lineas RecepcionLinea[]
 
+  @@unique([orden_compra_id, producto_id], map: "oc_linea_producto_unica")
   @@index([orden_compra_id])
   @@map("orden_compra_linea")
   @@schema("public")
@@ -1612,6 +1615,7 @@ model Recepcion {
   aprobada_por_id          String?         @db.Uuid
   aprobada_en              DateTime?       @db.Timestamptz(3)
   fecha_contable           DateTime        @db.Date
+  observacion              String?         @db.VarChar(300) /// nota de quien decide (motivo del rechazo)
   creado_en                DateTime        @default(now()) @db.Timestamptz(3)
 
   orden_compra OrdenCompra @relation(fields: [orden_compra_id], references: [id])
@@ -1624,7 +1628,9 @@ model Recepcion {
   factura_proveedors FacturaProveedor[]
   recepcion_lineas   RecepcionLinea[]
 
+  /// Índice único parcial recepcion_abierta_por_oc_key (solo SQL): una recepción abierta por OC
   @@index([orden_compra_id])
+  @@index([estado, bodega_id, creado_en], map: "recepcion_estado_idx")
   @@map("recepcion")
   @@schema("public")
 }
@@ -1638,6 +1644,8 @@ model RecepcionLinea {
   cantidad_averiada_base Decimal @default(0) @db.Decimal(18, 4)
   costo_unitario_base    Decimal @default(0) @db.Decimal(18, 6) /// incluye flete/seguro prorrateado
   ubicacion_id           String? @db.Uuid
+  series_escaneadas      String[] @default([]) @db.VarChar(80) /// se registran en inventario al aprobar
+  observacion            String?  @db.VarChar(200)
 
   recepcion          Recepcion         @relation(fields: [recepcion_id], references: [id])
   orden_compra_linea OrdenCompraLinea? @relation(fields: [orden_compra_linea_id], references: [id])
@@ -1648,6 +1656,7 @@ model RecepcionLinea {
   acta_discrepancias ActaDiscrepancia[]
   series             Serie[]
 
+  @@unique([recepcion_id, producto_id], map: "recepcion_linea_producto_key")
   @@index([recepcion_id])
   @@map("recepcion_linea")
   @@schema("public")
@@ -1672,6 +1681,7 @@ model ActaDiscrepancia {
   producto        Producto        @relation(fields: [producto_id], references: [id])
   aprobada_por    Usuario?        @relation(fields: [aprobada_por_id], references: [id])
 
+  @@index([recepcion_id], map: "acta_discrepancia_recepcion_idx")
   @@map("acta_discrepancia")
   @@schema("public")
 }
@@ -2765,6 +2775,7 @@ model FacturaProveedor {
 
   @@unique([proveedor_id, numero])
   @@index([fecha_vencimiento, estado])
+  @@index([recepcion_id], map: "factura_proveedor_recepcion_idx")
   @@map("factura_proveedor")
   @@schema("public")
 }
