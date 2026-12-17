@@ -1,5 +1,5 @@
 import type { BadgeTono } from '@nohemi/ui';
-import type { EstadoOrdenCompra } from '@nohemi/contracts';
+import type { EstadoOrdenCompra, EstadoRecepcion, TipoDiscrepancia } from '@nohemi/contracts';
 
 /** Estado de la orden de compra con su color. */
 export const ESTADOS_OC: Readonly<Record<EstadoOrdenCompra, { etiqueta: string; tono: BadgeTono }>> = {
@@ -77,4 +77,43 @@ export function normalizarNumero(texto: string): string {
   if (t.includes(',')) return t.replace(/\./g, '').replace(',', '.');
   if (/^\d{1,3}(\.\d{3})+$/.test(t)) return t.replace(/\./g, '');
   return t;
+}
+
+/** Estado de la recepción con su color. */
+export const ESTADOS_RECEPCION: Readonly<Record<EstadoRecepcion, { etiqueta: string; tono: BadgeTono }>> = {
+  EN_CONTEO: { etiqueta: 'En conteo', tono: 'neutro' },
+  PENDIENTE_APROBACION: { etiqueta: 'Por aprobar', tono: 'alerta' },
+  APROBADA: { etiqueta: 'Aprobada', tono: 'exito' },
+  RECHAZADA: { etiqueta: 'Rechazada', tono: 'peligro' },
+};
+
+export const DISCREPANCIAS: Readonly<Record<TipoDiscrepancia, { etiqueta: string; tono: BadgeTono; ayuda: string }>> = {
+  FALTANTE: { etiqueta: 'Faltante', tono: 'peligro', ayuda: 'Llegó menos de lo pendiente: la OC lo sigue esperando salvo que cierre el saldo.' },
+  SOBRANTE: { etiqueta: 'Sobrante', tono: 'alerta', ayuda: 'Llegó más de lo pendiente o un producto no pedido: decida si se acepta o se devuelve.' },
+  AVERIA: { etiqueta: 'Avería', tono: 'peligro', ayuda: 'Unidades en mal estado: no entran al inventario ni se pagan.' },
+};
+
+/** Borrador del conteo en este navegador: si se cierra la pestaña, no se pierde lo contado. */
+export const claveBorradorRecepcion = (ordenCompraId: string) => `nohemi:recepcion:${ordenCompraId}`;
+export function leerBorrador<T>(clave: string): T | null {
+  try {
+    const v = localStorage.getItem(clave);
+    return v ? (JSON.parse(v) as T) : null;
+  } catch {
+    return null;
+  }
+}
+export function guardarBorrador(clave: string, valor: unknown): void {
+  try {
+    localStorage.setItem(clave, JSON.stringify(valor));
+  } catch {
+    // Sin almacenamiento: el conteo vive solo en memoria
+  }
+}
+export function borrarBorrador(clave: string): void {
+  try {
+    localStorage.removeItem(clave);
+  } catch {
+    // Nada que borrar
+  }
 }

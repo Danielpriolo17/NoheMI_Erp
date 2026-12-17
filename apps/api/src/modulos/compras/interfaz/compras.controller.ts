@@ -1,5 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req } from '@nestjs/common';
 import {
+  AprobacionRecepcion, type AprobacionRecepcionValidada, FiltroRecepciones, type ListaRecepciones, NuevaRecepcion, type NuevaRecepcionValidada,
+  type RecepcionDetalle, type RecepcionRegistrada, RechazoRecepcion,
   DatosOrdenCompra, type DatosOrdenCompraValidados, EdicionProveedor, type EdicionProveedorValidada, FiltroLineasSugeridas, FiltroOrdenesCompra,
   FiltroProveedores, type IdOcCreada, type IdProveedorCreado, type LineaSugerida, type ListaOrdenesCompra, type ListaProveedores, MotivoOc,
   NuevoProveedor, type NuevoProveedorValidado, type OcDetalle, type ProveedorDetalle,
@@ -12,10 +14,15 @@ import type { SesionUsuario } from '../../identidad/dominio/sesion';
 import { Enmascarar, RequierePermiso, SesionActual } from '../../identidad/interfaz/decoradores';
 import { AdministrarOrdenesCompra } from '../aplicacion/administrar-ordenes-compra.caso-uso';
 import { AdministrarProveedores } from '../aplicacion/administrar-proveedores.caso-uso';
+import { RecibirMercancia } from '../aplicacion/recibir-mercancia.caso-uso';
 
 /** RBAC por campo: costos pactados, descuentos y totales de compra. */
 const COSTOS = {
   'campo:ver_costos': ['total', 'subtotal', 'impuestos', 'costoUnitario', 'descuentoPct', 'valorImpuesto', 'ultimoCosto', 'costoBase', 'origenCosto'],
+} as const;
+/** Recepción: costos de entrada, gastos, CPP, márgenes y la cuenta por pagar. */
+const COSTOS_RECEPCION = {
+  'campo:ver_costos': ['total', 'valorFlete', 'valorSeguro', 'costoOcBase', 'costoEntradaBase', 'costos', 'cuentaPorPagar'],
 } as const;
 
 /** RF-08 · Proveedores y órdenes de compra. */
@@ -24,7 +31,58 @@ export class ComprasController {
   constructor(
     private readonly proveedores: AdministrarProveedores,
     private readonly ordenes: AdministrarOrdenesCompra,
+    private readonly recepciones: RecibirMercancia,
   ) {}
+
+  // — Recepción ciega (RF-08, CB-07 barrera 1) —
+
+  @Get('recepciones')
+  @RequierePermiso('recepcion:leer')
+  @Enmascarar(COSTOS_RECEPCION)
+  listarRecepciones(@Query(new ValidacionZod(FiltroRecepciones)) f: z.output<typeof FiltroRecepciones>, @SesionActual() s: SesionUsuario): Promise<ListaRecepciones> {
+    return this.recepciones.listar(s, f);
+  }
+
+  @Get('recepciones/:id')
+  @RequierePermiso('recepcion:leer')
+  @Enmascarar(COSTOS_RECEPCION)
+  async recepcion(@Param('id', new ParseUUIDPipe()) id: string, @SesionActual() s: SesionUsuario): Promise<RecepcionDetalle> {
+    return desenvolver(await this.recepciones.detalle(s, id));
+  }
+
+  @Post('recepciones')
+  @RequierePermiso('recepcion:crear')
+  async registrarRecepcion(
+    @Body(new ValidacionZod(NuevaRecepcion)) d: NuevaRecepcionValidada,
+    @SesionActual() s: SesionUsuario,
+    @Req() req: FastifyRequest,
+  ): Promise<RecepcionRegistrada> {
+    return desenvolver(await this.recepciones.registrar(s, d, req.ip));
+  }
+
+  @Post('recepciones/:id/aprobar')
+  @RequierePermiso('recepcion:aprobar')
+  @HttpCode(204)
+  async aprobarRecepcion(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ValidacionZod(AprobacionRecepcion)) d: AprobacionRecepcionValidada,
+    @SesionActual() s: SesionUsuario,
+    @Req() req: FastifyRequest,
+  ): Promise<void> {
+    desenvolver(await this.recepciones.aprobar(s, id, d, req.ip));
+  }
+
+  @Post('recepciones/:id/rechazar')
+  @RequierePermiso('recepcion:anular')
+  @HttpCode(204)
+  async rechazarRecepcion(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ValidacionZod(RechazoRecepcion)) d: z.output<typeof RechazoRecepcion>,
+    @SesionActual() s: SesionUsuario,
+    @Req() req: FastifyRequest,
+  ): Promise<void> {
+    desenvolver(await this.recepciones.rechazar(s, id, d.motivo, req.ip));
+  }
 
   // — Proveedores —
 

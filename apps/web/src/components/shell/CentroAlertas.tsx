@@ -2,8 +2,8 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { AlertOctagon, AlertTriangle, Bell, CheckCircle2, PackageX } from 'lucide-react';
-import { ListaAlertasFiscales, ResumenAlertasStock } from '@nohemi/contracts';
+import { AlertOctagon, AlertTriangle, Bell, CheckCircle2, PackageCheck, PackageX } from 'lucide-react';
+import { ListaAlertasFiscales, ListaRecepciones, ResumenAlertasStock } from '@nohemi/contracts';
 import { IconButton } from '@nohemi/ui';
 import { useRecurso } from '@/hooks/useRecurso';
 import { EVENTO_ALERTAS } from '@/lib/alertas/eventos';
@@ -20,14 +20,16 @@ export function CentroAlertas() {
   const { alertasPendientes } = useTelemetria();
   const fiscales = useRecurso(tienePermiso('fiscal:leer') ? '/fiscal/alertas' : null, ListaAlertasFiscales);
   const stock = useRecurso(tienePermiso('compras:leer') ? '/inventario/alertas-stock' : null, ResumenAlertasStock);
+  const recepciones = useRecurso(tienePermiso('recepcion:aprobar') ? '/compras/recepciones?estado=PENDIENTE_APROBACION' : null, ListaRecepciones);
   const [abierto, setAbierto] = useState(false);
   const idPanel = useId();
   const raiz = useRef<HTMLDivElement>(null);
   const { recargar: recargarFiscales } = fiscales;
   const { recargar: recargarStock } = stock;
+  const { recargar: recargarRecepciones } = recepciones;
 
   useEffect(() => {
-    const recargar = () => Promise.all([recargarFiscales(), recargarStock()]);
+    const recargar = () => Promise.all([recargarFiscales(), recargarStock(), recargarRecepciones()]);
     const id = window.setInterval(() => void recargar(), REFRESCO_MS);
     const alVolver = () => document.visibilityState === 'visible' && void recargar();
     const alCambiar = () => void recargar();
@@ -38,7 +40,7 @@ export function CentroAlertas() {
       document.removeEventListener('visibilitychange', alVolver);
       window.removeEventListener(EVENTO_ALERTAS, alCambiar);
     };
-  }, [recargarFiscales, recargarStock]);
+  }, [recargarFiscales, recargarStock, recargarRecepciones]);
 
   useEffect(() => {
     if (!abierto) return;
@@ -56,7 +58,8 @@ export function CentroAlertas() {
   const s = stock.datos;
   // La campana cuenta lo urgente: agotados y bajo el mínimo (reorden y excesos se ven en el tablero)
   const urgentesStock = s ? s.agotados + s.bajoMinimo : 0;
-  const total = alertas.length + urgentesStock + alertasPendientes;
+  const porAprobar = recepciones.datos?.elementos.length ?? 0;
+  const total = alertas.length + urgentesStock + porAprobar + alertasPendientes;
   const elementosStock = (s?.elementos ?? []).filter((a) => a.nivel !== 'SOBRE_MAXIMO').slice(0, 5);
 
   return (
@@ -96,6 +99,21 @@ export function CentroAlertas() {
                 </span>
               </Link>
             ))}
+            {porAprobar > 0 && (
+              <Link
+                href="/inventario/recepciones?estado=PENDIENTE_APROBACION"
+                onClick={() => setAbierto(false)}
+                className="flex gap-2.5 border-b border-nh-border px-4 py-2.5 hover:bg-white/5"
+              >
+                <PackageCheck size={15} className="mt-0.5 shrink-0 text-nh-warning" aria-hidden />
+                <span className="min-w-0">
+                  <span className="block text-[13px] font-medium text-nh-strong">
+                    {porAprobar} recepci{porAprobar === 1 ? 'ón' : 'ones'} por aprobar
+                  </span>
+                  <span className="block text-[12px] text-nh-muted">Actas de discrepancia o fletes que esperan su decisión</span>
+                </span>
+              </Link>
+            )}
             {s && (urgentesStock > 0 || s.reorden > 0) && (
               <>
                 <Link

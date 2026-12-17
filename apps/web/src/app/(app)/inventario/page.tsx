@@ -22,7 +22,6 @@ function Acceso({ href, icono, titulo, descripcion }: { href: string; icono: Rea
 }
 
 const PENDIENTES = [
-  { titulo: 'Recepción ciega y acta de discrepancias', descripcion: 'Conteo sin cantidades esperadas, prorrateo de fletes, costo promedio y causación en Cuentas por Pagar (RF-08).', icono: PackageCheck, hito: 'Hito 2.3-B' },
   { titulo: 'Traslados entre bodegas', descripcion: 'Despacho, mercancía en tránsito y recepción en destino (RF-10).', icono: ArrowRightLeft, hito: 'Hito 2.4' },
   { titulo: 'Conteos cíclicos ABC y ajustes', descripcion: 'Conteo ciego, reconteo por tolerancia y ajustes autorizados (RF-11).', icono: ClipboardCheck, hito: 'Hito 2.5' },
 ] as const;
@@ -91,6 +90,16 @@ export default function PaginaInventario() {
                   icono={<FileText size={20} strokeWidth={1.75} />}
                   titulo="Órdenes de compra"
                   descripcion="Borrador, aprobación por otro gerente e impresión para el proveedor. La bodega las ve a ciegas (RF-08)."
+                />
+              </li>
+            )}
+            {tienePermiso('recepcion:leer') && (
+              <li>
+                <Acceso
+                  href="/inventario/recepciones"
+                  icono={<PackageCheck size={20} strokeWidth={1.75} />}
+                  titulo="Recepciones"
+                  descripcion="Conteo ciego contra la OC, acta de discrepancias, costo con flete y causación en Cuentas por Pagar (RF-08)."
                 />
               </li>
             )}

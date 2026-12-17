@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Ban, CheckCircle2, EyeOff, FileText, Lock, Pencil, Printer, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Ban, CheckCircle2, EyeOff, FileText, Lock, PackageCheck, Pencil, Printer, ShieldCheck } from 'lucide-react';
 import { MotivoOc, OcDetalle } from '@nohemi/contracts';
 import { Alerta, AreaTexto, Badge, Boton, Card, cn } from '@nohemi/ui';
 import { Cargando } from '@/components/comun/Cargando';
@@ -11,7 +11,7 @@ import { Migas } from '@/components/comun/Migas';
 import { useRecurso } from '@/hooks/useRecurso';
 import { api } from '@/lib/api';
 import { formatoCantidad, formatoPorcentaje, rutaProducto } from '@/lib/catalogo';
-import { ESTADOS_OC, fechaOc } from '@/lib/compras';
+import { ESTADOS_OC, ESTADOS_RECEPCION, fechaOc } from '@/lib/compras';
 import { formatoPesos } from '@/lib/formato';
 import { erroresDeApi } from '@/lib/formularios';
 import { formatoCantidadInv, formatoCosto, formatoFechaHora } from '@/lib/inventario';
@@ -57,6 +57,8 @@ export function DetalleOrdenCompra({ id, aviso: avisoInicial }: { id: string; av
     cerrar: abierta && tienePermiso('compras:editar'),
   };
   const conCostos = o.total !== undefined;
+  const enRevision = o.recepciones.find((r) => r.estado === 'PENDIENTE_APROBACION' || r.estado === 'EN_CONTEO');
+  const puedeRecibir = abierta && !enRevision && tienePermiso('recepcion:crear');
 
   const ejecutar = async (accion: 'aprobar' | 'anular' | 'cerrar') => {
     if (accion !== 'aprobar') {
@@ -127,6 +129,13 @@ export function DetalleOrdenCompra({ id, aviso: avisoInicial }: { id: string; av
               Aprobar
             </Boton>
           )}
+          {puedeRecibir && (
+            <Link href={`/inventario/compras/${o.id}/recibir`} className="inline-flex">
+              <Boton icono={<PackageCheck size={15} />} tabIndex={-1}>
+                Recibir mercancía
+              </Boton>
+            </Link>
+          )}
         </div>
       </header>
 
@@ -142,7 +151,7 @@ export function DetalleOrdenCompra({ id, aviso: avisoInicial }: { id: string; av
       )}
       {o.ciega && (
         <Alerta tono="info" icono={<EyeOff size={15} />}>
-          Recepción ciega: estos son los ítems que llegarán. Cuéntelos al recibir; el registro de la recepción se habilita en el Hito 2.3-B.
+          Recepción ciega: estos son los ítems que llegarán. Al recibir, pulse «Recibir mercancía» y cuente o escanee lo que llegó.
         </Alerta>
       )}
 
@@ -172,6 +181,32 @@ export function DetalleOrdenCompra({ id, aviso: avisoInicial }: { id: string; av
           {o.aprobadaEn && <dd className="font-mono text-[12px] text-nh-muted">{formatoFechaHora(o.aprobadaEn)}</dd>}
         </div>
       </dl>
+
+      {enRevision && (
+        <Alerta tono="info" icono={<PackageCheck size={15} />}>
+          La recepción{' '}
+          <Link href={`/inventario/recepciones/${enRevision.id}`} className="font-mono underline">
+            {enRevision.numero}
+          </Link>{' '}
+          está en revisión gerencial: cuando se decida, se podrá recibir de nuevo.
+        </Alerta>
+      )}
+
+      {o.recepciones.length > 0 && (
+        <Card icono={<PackageCheck size={20} strokeWidth={1.75} />} titulo="Recepciones">
+          <ul className="-mx-4 divide-y divide-nh-border border-y border-nh-border text-[12px]">
+            {o.recepciones.map((r) => (
+              <li key={r.id} className="flex items-center gap-3 px-4 py-2">
+                <Link href={`/inventario/recepciones/${r.id}`} className="font-mono font-semibold text-nh-strong hover:underline">
+                  {r.numero}
+                </Link>
+                <span className="flex-1 font-mono text-nh-muted">{formatoFechaHora(r.creadoEn)}</span>
+                <Badge tono={ESTADOS_RECEPCION[r.estado].tono}>{ESTADOS_RECEPCION[r.estado].etiqueta}</Badge>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {o.observaciones && (
         <Card titulo="Observaciones">

@@ -3,7 +3,7 @@
  * Cantidades, costos y valores viajan como texto decimal con punto (sin pérdida de precisión).
  */
 import { z } from 'zod';
-import { CantidadPositiva, CostoUnitario } from './inventario';
+import { CantidadNoNegativa, CantidadPositiva, CostoUnitario, NumeroSerie } from './inventario';
 
 const Fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use el formato AAAA-MM-DD');
 const opcional = (max: number, mensaje = `Máximo ${max} caracteres`) =>
@@ -282,6 +282,8 @@ export const OcDetalle = OcResumen.extend({
   aprobadaEn: z.iso.datetime().nullable(),
   creadoEn: z.iso.datetime(),
   lineasDetalle: z.array(LineaOc),
+  /** Recepciones de esta OC, la más reciente primero. */
+  recepciones: z.array(z.object({ id: z.uuid(), numero: z.string(), estado: z.enum(['EN_CONTEO', 'PENDIENTE_APROBACION', 'APROBADA', 'RECHAZADA']), creadoEn: z.iso.datetime() })),
 });
 export type OcDetalle = z.infer<typeof OcDetalle>;
 
@@ -318,3 +320,199 @@ export const LineaSugerida = z.object({
 });
 export type LineaSugerida = z.infer<typeof LineaSugerida>;
 export const LineasSugeridas = z.array(LineaSugerida);
+
+// — Recepción ciega (CB-07 barrera 1) —
+
+export const EstadoRecepcion = z.enum(['EN_CONTEO', 'PENDIENTE_APROBACION', 'APROBADA', 'RECHAZADA']);
+export type EstadoRecepcion = z.infer<typeof EstadoRecepcion>;
+export const NOMBRES_ESTADO_RECEPCION: Readonly<Record<EstadoRecepcion, string>> = {
+  EN_CONTEO: 'En conteo',
+  PENDIENTE_APROBACION: 'Por aprobar',
+  APROBADA: 'Aprobada',
+  RECHAZADA: 'Rechazada',
+};
+
+export const TipoDiscrepancia = z.enum(['FALTANTE', 'SOBRANTE', 'AVERIA']);
+export type TipoDiscrepancia = z.infer<typeof TipoDiscrepancia>;
+export const NOMBRES_DISCREPANCIA: Readonly<Record<TipoDiscrepancia, string>> = { FALTANTE: 'Faltante', SOBRANTE: 'Sobrante', AVERIA: 'Avería' };
+
+const Dinero = z
+  .string()
+  .trim()
+  .regex(/^\d{1,15}(\.\d{1,2})?$/, 'Valor con hasta 2 decimales (use punto)');
+
+/** Lo contado de un producto, en unidad base. Las series son solo de las unidades en buen estado. */
+export const LineaConteo = z.object({
+  productoId: z.uuid({ error: 'Producto inválido' }),
+  contadaBase: CantidadNoNegativa,
+  averiadaBase: CantidadNoNegativa.default('0'),
+  series: z.array(NumeroSerie).max(500).default([]),
+  observacion: opcional(200),
+});
+export type LineaConteo = z.input<typeof LineaConteo>;
+
+export const NuevaRecepcion = z
+  .object({
+    ordenCompraId: z.uuid(),
+    facturaNumero: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .min(1, 'Escriba el número de la factura del proveedor')
+      .max(40)
+      .regex(/^[A-Z0-9-]+$/, 'Solo letras, números y guion'),
+    remisionProveedor: opcional(40),
+    /** Según la factura del proveedor: se prorratean al costo y llevan la recepción a aprobación. */
+    valorFlete: Dinero.default('0'),
+    valorSeguro: Dinero.default('0'),
+    lineas: z.array(LineaConteo).min(1, 'Cuente al menos un producto').max(MAX_LINEAS_OC + 50),
+  })
+  .superRefine((d, ctx) => {
+    const vistos = new Set<string>();
+    d.lineas.forEach((l, i) => {
+      if (vistos.has(l.productoId)) ctx.addIssue({ code: 'custom', path: ['lineas', i, 'productoId'], message: 'Producto repetido en el conteo' });
+      vistos.add(l.productoId);
+    });
+  });
+export type NuevaRecepcion = z.input<typeof NuevaRecepcion>;
+export type NuevaRecepcionValidada = z.output<typeof NuevaRecepcion>;
+
+/** Respuesta al bodeguero: no revela lo pedido, solo si la recepción quedó en revisión y por qué. */
+export const RecepcionRegistrada = z.object({
+  id: z.uuid(),
+  numero: z.string(),
+  estado: z.enum(['PENDIENTE_APROBACION', 'APROBADA']),
+  revision: z.array(z.enum(['DIFERENCIAS', 'GASTOS'])),
+});
+export type RecepcionRegistrada = z.infer<typeof RecepcionRegistrada>;
+
+export const DecisionSobrante = z.object({
+  lineaId: z.uuid(),
+  aceptar: z.boolean(),
+  /** Obligatorio al aceptar un producto que la OC no pedía (costo por unidad base). */
+  costoUnitarioBase: CostoUnitario.optional(),
+});
+
+export const AprobacionRecepcion = z.object({
+  /** Decisión sobre cada sobrante; si falta, el sobrante se devuelve al proveedor. */
+  decisiones: z.array(DecisionSobrante).max(300).default([]),
+  /** El proveedor no entregará lo que falta: la OC deja de esperarlo. */
+  cerrarSaldo: z.boolean().default(false),
+  /** Corrección del gerente a lo digitado según la factura. */
+  valorFlete: Dinero.optional(),
+  valorSeguro: Dinero.optional(),
+  observacion: opcional(300),
+});
+export type AprobacionRecepcion = z.input<typeof AprobacionRecepcion>;
+export type AprobacionRecepcionValidada = z.output<typeof AprobacionRecepcion>;
+
+export const RechazoRecepcion = z.object({ motivo: z.string().trim().min(10, 'Explique el motivo (mínimo 10 caracteres)').max(300) });
+
+export const FiltroRecepciones = z.object({
+  q: z.string().trim().max(100).optional(),
+  estado: EstadoRecepcion.optional(),
+  ordenCompraId: z.uuid().optional(),
+});
+
+export const RecepcionResumen = z.object({
+  id: z.uuid(),
+  numero: z.string(),
+  estado: EstadoRecepcion,
+  ordenCompra: z.object({ id: z.uuid(), numero: z.string() }),
+  proveedor: z.object({ id: z.uuid(), razonSocial: z.string(), identificacion: z.string() }),
+  bodega: z.object({ id: z.uuid(), codigo: z.string(), nombre: z.string(), sucursal: z.string() }),
+  facturaNumero: z.string().nullable(),
+  fechaContable: Fecha,
+  creadoEn: z.iso.datetime(),
+  recibidoPor: z.string(),
+  aprobadaPor: z.string().nullable(),
+  /** Discrepancias del acta. Se omite en la vista ciega. */
+  discrepancias: z.number().optional(),
+  /** Valor causado en CxP. Se omite sin la capacidad campo:ver_costos o en la vista ciega. */
+  total: z.string().nullable().optional(),
+});
+export type RecepcionResumen = z.infer<typeof RecepcionResumen>;
+
+export const ListaRecepciones = z.object({ elementos: z.array(RecepcionResumen), hayMas: z.boolean(), ciega: z.boolean() });
+export type ListaRecepciones = z.infer<typeof ListaRecepciones>;
+
+export const LineaRecepcion = z.object({
+  id: z.uuid(),
+  producto: z.object({ id: z.uuid(), sku: z.string(), nombre: z.string(), unidadBase: z.string(), decimales: z.number(), controlaSerie: z.boolean() }),
+  /** null = producto que la OC no pedía. */
+  lineaOcId: z.uuid().nullable(),
+  presentacion: z.object({ codigo: z.string(), factor: z.string() }).nullable(),
+  contadaBase: z.string(),
+  averiadaBase: z.string(),
+  series: z.array(z.string()),
+  // — Se omiten en la vista ciega —
+  /** Lo que la OC esperaba al momento de esta recepción. */
+  esperadaBase: z.string().optional(),
+  aceptadaBase: z.string().optional(),
+  // — Se omiten sin la capacidad campo:ver_costos o en la vista ciega —
+  costoOcBase: z.string().nullable().optional(),
+  costoEntradaBase: z.string().nullable().optional(),
+});
+export type LineaRecepcion = z.infer<typeof LineaRecepcion>;
+
+export const ItemActa = z.object({
+  id: z.uuid(),
+  tipo: TipoDiscrepancia,
+  producto: z.object({ id: z.uuid(), sku: z.string(), nombre: z.string(), unidadBase: z.string() }),
+  recepcionLineaId: z.uuid().nullable(),
+  cantidadBase: z.string(),
+  observacion: z.string().nullable(),
+  estado: z.enum(['PENDIENTE', 'APROBADO', 'RECHAZADO', 'ANULADO']),
+  decididaPor: z.string().nullable(),
+  decididaEn: z.iso.datetime().nullable(),
+});
+export type ItemActa = z.infer<typeof ItemActa>;
+
+/** RF-08 · Costo que dejó la recepción y su efecto sobre el margen mínimo. */
+export const CostoActualizado = z.object({
+  producto: z.object({ id: z.uuid(), sku: z.string(), nombre: z.string(), unidadBase: z.string() }),
+  costoEntrada: z.string(),
+  cppAnterior: z.string(),
+  cppNuevo: z.string(),
+  margenMinimoPct: z.string(),
+  /** Precio por unidad base que cubre el margen mínimo con el nuevo CPP. */
+  precioMinimo: z.string(),
+  /** Menor precio vigente en listas de precios (por unidad base, sin IVA); null si aún no tiene. */
+  precioVigente: z.string().nullable(),
+  erosiona: z.boolean(),
+});
+export type CostoActualizado = z.infer<typeof CostoActualizado>;
+
+export const CuentaPorPagarCausada = z.object({
+  id: z.uuid(),
+  numero: z.string(),
+  fechaEmision: Fecha,
+  fechaVencimiento: Fecha,
+  subtotal: z.string(),
+  impuestos: z.string(),
+  retenciones: z.string(),
+  total: z.string(),
+  saldo: z.string(),
+  prontoPagoPct: z.string(),
+  prontoPagoHasta: Fecha.nullable(),
+  estado: z.string(),
+});
+export type CuentaPorPagarCausada = z.infer<typeof CuentaPorPagarCausada>;
+
+export const RecepcionDetalle = RecepcionResumen.extend({
+  ciega: z.boolean(),
+  remisionProveedor: z.string().nullable(),
+  /** Nota de quien decidió (motivo del rechazo u observación de la aprobación). */
+  observacion: z.string().nullable(),
+  recibidoPorId: z.uuid(),
+  aprobadaEn: z.iso.datetime().nullable(),
+  valorFlete: z.string().optional(),
+  valorSeguro: z.string().optional(),
+  lineasDetalle: z.array(LineaRecepcion),
+  /** Se omite en la vista ciega. */
+  acta: z.array(ItemActa).optional(),
+  /** Tras la aprobación. Se omite sin campo:ver_costos o en la vista ciega. */
+  costos: z.array(CostoActualizado).optional(),
+  cuentaPorPagar: CuentaPorPagarCausada.nullable().optional(),
+});
+export type RecepcionDetalle = z.infer<typeof RecepcionDetalle>;

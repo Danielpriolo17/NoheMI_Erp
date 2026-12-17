@@ -1,8 +1,10 @@
 import type { DomainError, Result } from '@nohemi/domain-core';
 import type {
-  EdicionProveedorValidada, LineaSugerida, OcDetalle, OcResumen, ProveedorDetalle, ProveedorResumen, RegimenTributario, TipoIdentificacion,
+  EdicionProveedorValidada, EstadoRecepcion, LineaSugerida, OcDetalle, OcResumen, ProveedorDetalle, ProveedorResumen, RecepcionDetalle, RecepcionResumen,
+  RegimenTributario, TipoIdentificacion,
 } from '@nohemi/contracts';
 import type { EstadoOc } from '../dominio/orden-compra';
+import type { ProductoContable, TipoDiscrepancia } from '../dominio/recepcion';
 
 // — Proveedores —
 
@@ -122,5 +124,130 @@ export interface OrdenesCompraRepositorio {
   lineasSugeridas(proveedorId: string | null, productoIds: readonly string[]): Promise<LineaSugerida[]>;
 }
 
+// — Recepción ciega —
+
+export interface LineaOcParaRecepcion {
+  readonly lineaOcId: string;
+  readonly productoId: string;
+  readonly cantidadBase: string;
+  readonly recibidaBase: string;
+  readonly costoUnitario: string;
+  readonly descuentoPct: string;
+  readonly factor: string;
+  readonly tarifaPct: string | null;
+}
+
+export interface ContextoRecepcion {
+  readonly oc: {
+    readonly id: string;
+    readonly numero: string;
+    readonly estado: EstadoOc;
+    readonly proveedorId: string;
+    readonly bodegaId: string;
+    readonly sucursalId: string;
+    readonly creadaPorId: string;
+    readonly aprobadaPorId: string | null;
+    readonly recepcionAbierta: string | null;
+    readonly lineas: readonly LineaOcParaRecepcion[];
+  } | null;
+  readonly productos: ReadonlyMap<string, ProductoContable & { readonly tarifaPct: string | null }>;
+  /** "productoId|numero" de series que ya existen en el sistema. */
+  readonly seriesExistentes: ReadonlySet<string>;
+  /** La factura ya fue causada o está en otra recepción abierta del mismo proveedor. */
+  readonly facturaUsada: boolean;
+  readonly proveedor: { readonly plazoDias: number; readonly prontoPagoPct: string; readonly prontoPagoDias: number } | null;
+}
+
+export interface LineaRecepcionPersistible {
+  readonly productoId: string;
+  readonly lineaOcId: string | null;
+  readonly contadaBase: string;
+  readonly averiadaBase: string;
+  readonly series: readonly string[];
+  readonly observacion: string | null;
+}
+
+export interface CabeceraRecepcionPersistible {
+  readonly ordenCompraId: string;
+  readonly bodegaId: string;
+  readonly facturaNumero: string;
+  readonly remisionProveedor: string | null;
+  readonly valorFlete: string;
+  readonly valorSeguro: string;
+  readonly recibidoPorId: string;
+  readonly fechaContable: string;
+  readonly lineas: readonly LineaRecepcionPersistible[];
+  readonly discrepancias: readonly { readonly tipo: TipoDiscrepancia; readonly productoId: string; readonly cantidadBase: string }[];
+}
+
+/** Todo lo que se aplica al aprobar (o al registrar sin diferencias) en una sola transacción. */
+export interface AplicacionRecepcion {
+  readonly aprobadorId: string | null;
+  readonly ahora: Date;
+  readonly terminalId: string | null;
+  readonly usuarioId: string;
+  readonly fechaContable: string;
+  readonly valorFlete: string;
+  readonly valorSeguro: string;
+  readonly cerrarSaldo: boolean;
+  /** Nota del gerente que aprueba. */
+  readonly observacion: string | null;
+  /** Por producto: lo que entra al Kardex y a qué costo. */
+  readonly entradas: readonly {
+    readonly productoId: string;
+    readonly lineaOcId: string | null;
+    readonly aceptadaBase: string;
+    /** Con flete y seguro: entra al Kardex. */
+    readonly costoEntrada: string;
+    /** Neto de la OC, sin gastos: último costo del proveedor. */
+    readonly costoBase: string;
+    readonly series: readonly string[];
+  }[];
+  /** Decisión por tipo de discrepancia y producto: "SOBRANTE|productoId" → aceptado. */
+  readonly sobrantesAceptados: ReadonlySet<string>;
+  readonly cxp: {
+    readonly proveedorId: string;
+    readonly numero: string;
+    readonly fechaEmision: string;
+    readonly fechaVencimiento: string;
+    readonly subtotal: string;
+    readonly impuestos: string;
+    readonly total: string;
+    readonly prontoPagoPct: string;
+    readonly prontoPagoHasta: string | null;
+  } | null;
+}
+
+export interface RecepcionParaAprobar {
+  readonly id: string;
+  readonly numero: string;
+  readonly estado: EstadoRecepcion;
+  readonly sucursalId: string;
+  readonly recibidoPorId: string;
+  readonly ordenCompraId: string;
+  readonly proveedorId: string;
+  readonly facturaNumero: string;
+  readonly fechaContable: string;
+  readonly valorFlete: string;
+  readonly valorSeguro: string;
+  readonly lineas: readonly (LineaRecepcionPersistible & { readonly id: string })[];
+  readonly actas: readonly { readonly tipo: TipoDiscrepancia; readonly productoId: string; readonly cantidadBase: string }[];
+}
+
+export type FilaRecepcionResumen = Required<Omit<RecepcionResumen, 'total'>> & { readonly total: string | null; readonly sucursalId: string };
+export type FilaRecepcionDetalle = Omit<RecepcionDetalle, 'ciega'> & { readonly sucursalId: string };
+
+export interface RecepcionesRepositorio {
+  contexto(ordenCompraId: string, productoIds: readonly string[], series: readonly { productoId: string; numero: string }[], facturaNumero: string): Promise<ContextoRecepcion>;
+  /** Registra el conteo; si `aplicacion` viene, lo aplica en la misma transacción (recepción sin diferencias). */
+  registrar(d: CabeceraRecepcionPersistible, aplicacion: AplicacionRecepcion | null): Promise<Result<{ id: string; numero: string }, DomainError>>;
+  paraAprobar(id: string): Promise<RecepcionParaAprobar | null>;
+  aplicar(id: string, a: AplicacionRecepcion): Promise<Result<void, DomainError>>;
+  rechazar(id: string, decididaPorId: string, ahora: Date, motivo: string): Promise<Result<void, DomainError>>;
+  listar(f: { q?: string | undefined; estado?: EstadoRecepcion | undefined; ordenCompraId?: string | undefined; sucursales: readonly string[] | null }, limite: number): Promise<FilaRecepcionResumen[]>;
+  detalle(id: string): Promise<FilaRecepcionDetalle | null>;
+}
+
 export const PROVEEDORES = Symbol('PROVEEDORES');
 export const ORDENES_COMPRA = Symbol('ORDENES_COMPRA');
+export const RECEPCIONES = Symbol('RECEPCIONES');

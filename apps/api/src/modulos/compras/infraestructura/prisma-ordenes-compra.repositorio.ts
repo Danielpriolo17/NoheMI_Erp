@@ -222,6 +222,7 @@ export class PrismaOrdenesCompraRepositorio implements OrdenesCompraRepositorio 
         proveedor: { include: { tercero: true } },
         bodega: { select: { id: true, codigo: true, nombre: true, sucursal: { select: { nombre: true, direccion: true, ciudad: true } } } },
         aprobada_por: { select: { nombre_completo: true } },
+        recepcions: { select: { id: true, numero: true, estado: true, creado_en: true }, orderBy: { creado_en: 'desc' } },
         orden_compra_lineas: {
           include: {
             producto: { select: { id: true, sku: true, nombre: true, controla_serie: true, unidad_base: { select: { codigo: true, decimales: true } } } },
@@ -269,6 +270,7 @@ export class PrismaOrdenesCompraRepositorio implements OrdenesCompraRepositorio 
       aprobadaPor: o.aprobada_por?.nombre_completo ?? null,
       aprobadaEn: o.aprobada_en?.toISOString() ?? null,
       creadoEn: o.creado_en.toISOString(),
+      recepciones: o.recepcions.map((r) => ({ id: r.id, numero: r.numero, estado: r.estado, creadoEn: r.creado_en.toISOString() })),
       lineasDetalle: o.orden_compra_lineas.map((l) => {
         const v = valorarLinea({
           cantidad: l.cantidad.toString(),
