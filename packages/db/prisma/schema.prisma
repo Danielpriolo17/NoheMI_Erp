@@ -42,7 +42,7 @@ enum TipoBodega {
   PATIO_GRANEL
   CUARENTENA
   CUSTODIA // área física separada (opcional); el saldo contable de custodia está en inventario_saldo.custodia
-  TRANSITO // virtual — RF-10
+  TRANSITO // virtual — RF-10 (una por sucursal: índice parcial bodega_virtual_por_sucursal_key)
   INVESTIGACION // virtual — faltantes de traslado RF-10
 
   @@schema("public")
@@ -766,7 +766,8 @@ model Usuario {
   conteo_primero         ConteoLinea[]          @relation("ConteoPrimero")
   conteo_segundo         ConteoLinea[]          @relation("ConteoSegundo")
   cotizacions            Cotizacion[]
-  cuenta_investigacions  CuentaInvestigacion[]
+  cuenta_investigacions  CuentaInvestigacion[] @relation("CuentaInvestigacionResponsable")
+  cuentas_investigacion_resueltas CuentaInvestigacion[] @relation("CuentaInvestigacionResolutor")
   empleado               Empleado?
   evento_cajons          EventoCajon[]
   evento_carritos        EventoCarrito[]
@@ -1721,6 +1722,9 @@ model Traslado {
   despachado_en             DateTime       @default(now()) @db.Timestamptz(3)
   recibido_en               DateTime?      @db.Timestamptz(3)
   fecha_contable            DateTime       @db.Date
+  transportador             String?        @db.VarChar(120) /// texto libre mientras no haya flota registrada
+  vehiculo_placa            String?        @db.VarChar(10)
+  observacion               String?        @db.VarChar(300) /// motivo de anulación
 
   bodega_origen          Bodega    @relation("TrasladoOrigen", fields: [bodega_origen_id], references: [id])
   bodega_destino         Bodega    @relation("TrasladoDestino", fields: [bodega_destino_id], references: [id])
@@ -1735,6 +1739,8 @@ model Traslado {
   traslado_lineas       TrasladoLinea[]
 
   @@index([estado, limite_confirmacion])
+  @@index([bodega_destino_id, estado], map: "traslado_destino_idx")
+  @@index([bodega_origen_id, estado], map: "traslado_origen_idx")
   @@map("traslado")
   @@schema("public")
 }
@@ -1746,10 +1752,13 @@ model TrasladoLinea {
   cantidad_enviada_base  Decimal  @db.Decimal(18, 4)
   cantidad_recibida_base Decimal? @db.Decimal(18, 4)
   costo_unitario         Decimal  @db.Decimal(18, 6)
+  series_enviadas        String[] @default([]) @db.VarChar(80)
+  series_recibidas       String[] @default([]) @db.VarChar(80)
 
   traslado Traslado @relation(fields: [traslado_id], references: [id])
   producto Producto @relation(fields: [producto_id], references: [id])
 
+  @@unique([traslado_id, producto_id], map: "traslado_linea_producto_key")
   @@index([traslado_id])
   @@map("traslado_linea")
   @@schema("public")
@@ -1766,10 +1775,17 @@ model CuentaInvestigacion {
   estado         EstadoAprobable @default(PENDIENTE)
   resolucion     String?
   creado_en      DateTime        @default(now()) @db.Timestamptz(3)
+  series          String[]        @default([]) @db.VarChar(80)
+  resuelta_por_id String?         @db.Uuid
+  resuelta_en     DateTime?       @db.Timestamptz(3)
 
-  traslado    Traslado @relation(fields: [traslado_id], references: [id])
-  responsable Usuario  @relation(fields: [responsable_id], references: [id])
-  producto    Producto @relation(fields: [producto_id], references: [id])
+  traslado     Traslado @relation(fields: [traslado_id], references: [id])
+  responsable  Usuario  @relation("CuentaInvestigacionResponsable", fields: [responsable_id], references: [id])
+  resuelta_por Usuario? @relation("CuentaInvestigacionResolutor", fields: [resuelta_por_id], references: [id])
+  producto     Producto @relation(fields: [producto_id], references: [id])
+
+  @@index([estado, responsable_id], map: "cuenta_investigacion_estado_idx")
+  @@index([traslado_id], map: "cuenta_investigacion_traslado_idx")
 
   @@map("cuenta_investigacion")
   @@schema("public")

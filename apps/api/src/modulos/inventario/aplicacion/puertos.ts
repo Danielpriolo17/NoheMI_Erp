@@ -1,6 +1,10 @@
-import type { BodegaRef, CertificadoSerie, Existencia, FiltroAjustes, ListaBodegas, MovimientoKardex, SerieResumen } from '@nohemi/contracts';
+import type {
+  BodegaRef, CertificadoSerie, CuentaInvestigacion, DecisionInvestigacion, Existencia, FiltroAjustes, ListaBodegas, MovimientoKardex, ResponsableTransporte, ResumenTraslados,
+  SerieResumen, TrasladoDetalle, TrasladoResumen,
+} from '@nohemi/contracts';
 import type { DomainError, Result } from '@nohemi/domain-core';
 import type { ContextoPropuesta, LineaPropuesta, MotivoAjusteManual, ProductoAjustable } from '../dominio/ajustes';
+import type { LineaDespacho, LineaEnviada, ProductoTrasladable, ResultadoRecepcionTraslado } from '../dominio/traslados';
 import type { Naturaleza } from '../dominio/kardex';
 
 // — Motor de Kardex (lo usan ajustes y, en adelante, compras, traslados y ventas) —
@@ -279,3 +283,94 @@ export interface SeriesRepositorio {
 export const REPOSICION = Symbol('REPOSICION');
 export const MERMAS = Symbol('MERMAS');
 export const SERIES = Symbol('SERIES');
+
+// — Traslados (RF-10) —
+
+export interface BodegaTrasladable {
+  readonly id: string;
+  readonly codigo: string;
+  readonly nombre: string;
+  readonly sucursalId: string;
+  readonly esVirtual: boolean;
+  readonly activa: boolean;
+}
+
+export interface ContextoDespacho {
+  readonly origen: BodegaTrasladable | null;
+  readonly destino: BodegaTrasladable | null;
+  readonly responsable: { readonly id: string; readonly activo: boolean } | null;
+  readonly productos: ReadonlyMap<string, ProductoTrasladable>;
+  /** productoId → disponible en el origen. */
+  readonly disponibles: ReadonlyMap<string, string>;
+  /** "productoId|numero" de las series en stock en el origen. */
+  readonly seriesEnOrigen: ReadonlySet<string>;
+}
+
+export interface DespachoPersistible {
+  readonly origen: BodegaTrasladable;
+  readonly destino: BodegaTrasladable;
+  readonly responsableId: string;
+  readonly transportador: string | null;
+  readonly vehiculoPlaca: string | null;
+  readonly lineas: readonly LineaDespacho[];
+  readonly usuarioId: string;
+  readonly terminalId: string | null;
+  readonly fechaContable: string;
+  readonly ahora: Date;
+  readonly limite: Date;
+}
+
+export interface TrasladoParaRecibir {
+  readonly id: string;
+  readonly numero: string;
+  readonly estado: 'EN_TRANSITO' | 'RECIBIDO' | 'RECIBIDO_CON_DIFERENCIA' | 'ANULADO';
+  readonly origenSucursalId: string;
+  readonly destinoSucursalId: string;
+  readonly despachadoPorId: string;
+  readonly responsableTransporteId: string;
+  readonly lineas: readonly LineaEnviada[];
+}
+
+export interface CuentaParaResolver {
+  readonly id: string;
+  readonly estado: 'PENDIENTE' | 'APROBADO' | 'RECHAZADO' | 'ANULADO';
+  readonly responsableId: string;
+  readonly destinoSucursalId: string;
+  readonly trasladoNumero: string;
+}
+
+export interface OperacionTraslado {
+  readonly usuarioId: string;
+  readonly terminalId: string | null;
+  readonly fechaContable: string;
+  readonly ahora: Date;
+}
+
+export type FilaTrasladoDetalle = Omit<TrasladoDetalle, 'ciega'> & { readonly origenSucursalId: string; readonly destinoSucursalId: string };
+
+export interface TrasladosRepositorio {
+  /** Valor crudo del parámetro traslados.horas_confirmacion. */
+  horasConfirmacion(): Promise<unknown>;
+  contextoDespacho(origenId: string, destinoId: string, responsableId: string, productoIds: readonly string[], series: readonly string[]): Promise<ContextoDespacho>;
+  /** Origen → En Tránsito (de la sucursal destino), al CPP vigente. */
+  despachar(d: DespachoPersistible): Promise<Result<{ id: string; numero: string }, DomainError>>;
+  paraRecibir(id: string): Promise<TrasladoParaRecibir | null>;
+  /** En Tránsito → destino; los faltantes → Investigación con su cuenta a cargo del transportador. */
+  recibir(id: string, r: ResultadoRecepcionTraslado, op: OperacionTraslado): Promise<Result<void, DomainError>>;
+  /** En Tránsito → origen. */
+  anular(id: string, motivo: string, op: OperacionTraslado): Promise<Result<void, DomainError>>;
+  cuenta(id: string): Promise<CuentaParaResolver | null>;
+  resolver(id: string, decision: DecisionInvestigacion, resolucion: string, op: OperacionTraslado): Promise<Result<void, DomainError>>;
+  listar(
+    f: { q?: string | undefined; estado?: TrasladoResumen['estado'] | 'VENCIDOS' | undefined; bodegaId?: string | undefined; sucursales: readonly string[] | null },
+    ahora: Date,
+    limite: number,
+  ): Promise<TrasladoResumen[]>;
+  detalle(id: string, ahora: Date): Promise<FilaTrasladoDetalle | null>;
+  investigaciones(estado: 'PENDIENTE' | 'RESUELTAS' | 'TODAS', sucursales: readonly string[] | null, limite: number): Promise<CuentaInvestigacion[]>;
+  resumen(sucursales: readonly string[] | null, ahora: Date): Promise<ResumenTraslados>;
+  /** Usuarios activos por nombre o usuario (máx. 50). */
+  responsables(q: string | undefined): Promise<ResponsableTransporte[]>;
+}
+
+export const TRASLADOS = Symbol('TRASLADOS');
