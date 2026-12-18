@@ -2,8 +2,8 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { AlertOctagon, AlertTriangle, Bell, CheckCircle2, PackageCheck, PackageX } from 'lucide-react';
-import { ListaAlertasFiscales, ListaRecepciones, ResumenAlertasStock } from '@nohemi/contracts';
+import { AlertOctagon, AlertTriangle, Bell, CheckCircle2, PackageCheck, PackageX, Search, Truck } from 'lucide-react';
+import { ListaAlertasFiscales, ListaRecepciones, ResumenAlertasStock, ResumenTraslados } from '@nohemi/contracts';
 import { IconButton } from '@nohemi/ui';
 import { useRecurso } from '@/hooks/useRecurso';
 import { EVENTO_ALERTAS } from '@/lib/alertas/eventos';
@@ -14,22 +14,24 @@ import { useTelemetria } from '@/lib/telemetria';
 /** Cada cuánto se reconsultan las alertas fiscales (además de al volver a la pestaña). */
 const REFRESCO_MS = 5 * 60_000;
 
-/** Campana del header: alertas fiscales preventivas (RF-03), de stock (RF-09) y antifraude (RF-31). */
+/** Campana del header: alertas fiscales (RF-03), de stock (RF-09), recepciones (RF-08), traslados (RF-10) y antifraude (RF-31). */
 export function CentroAlertas() {
   const { tienePermiso } = useSesion();
   const { alertasPendientes } = useTelemetria();
   const fiscales = useRecurso(tienePermiso('fiscal:leer') ? '/fiscal/alertas' : null, ListaAlertasFiscales);
   const stock = useRecurso(tienePermiso('compras:leer') ? '/inventario/alertas-stock' : null, ResumenAlertasStock);
   const recepciones = useRecurso(tienePermiso('recepcion:aprobar') ? '/compras/recepciones?estado=PENDIENTE_APROBACION' : null, ListaRecepciones);
+  const traslados = useRecurso(tienePermiso('traslados:leer') ? '/inventario/traslados/resumen' : null, ResumenTraslados);
   const [abierto, setAbierto] = useState(false);
   const idPanel = useId();
   const raiz = useRef<HTMLDivElement>(null);
   const { recargar: recargarFiscales } = fiscales;
   const { recargar: recargarStock } = stock;
   const { recargar: recargarRecepciones } = recepciones;
+  const { recargar: recargarTraslados } = traslados;
 
   useEffect(() => {
-    const recargar = () => Promise.all([recargarFiscales(), recargarStock(), recargarRecepciones()]);
+    const recargar = () => Promise.all([recargarFiscales(), recargarStock(), recargarRecepciones(), recargarTraslados()]);
     const id = window.setInterval(() => void recargar(), REFRESCO_MS);
     const alVolver = () => document.visibilityState === 'visible' && void recargar();
     const alCambiar = () => void recargar();
@@ -40,7 +42,7 @@ export function CentroAlertas() {
       document.removeEventListener('visibilitychange', alVolver);
       window.removeEventListener(EVENTO_ALERTAS, alCambiar);
     };
-  }, [recargarFiscales, recargarStock, recargarRecepciones]);
+  }, [recargarFiscales, recargarStock, recargarRecepciones, recargarTraslados]);
 
   useEffect(() => {
     if (!abierto) return;
@@ -59,7 +61,9 @@ export function CentroAlertas() {
   // La campana cuenta lo urgente: agotados y bajo el mínimo (reorden y excesos se ven en el tablero)
   const urgentesStock = s ? s.agotados + s.bajoMinimo : 0;
   const porAprobar = recepciones.datos?.elementos.length ?? 0;
-  const total = alertas.length + urgentesStock + porAprobar + alertasPendientes;
+  const vencidos = traslados.datos?.vencidos ?? 0;
+  const enInvestigacion = traslados.datos?.investigacionesPendientes ?? 0;
+  const total = alertas.length + urgentesStock + porAprobar + vencidos + enInvestigacion + alertasPendientes;
   const elementosStock = (s?.elementos ?? []).filter((a) => a.nivel !== 'SOBRE_MAXIMO').slice(0, 5);
 
   return (
@@ -111,6 +115,36 @@ export function CentroAlertas() {
                     {porAprobar} recepci{porAprobar === 1 ? 'ón' : 'ones'} por aprobar
                   </span>
                   <span className="block text-[12px] text-nh-muted">Actas de discrepancia o fletes que esperan su decisión</span>
+                </span>
+              </Link>
+            )}
+            {vencidos > 0 && (
+              <Link
+                href="/inventario/traslados?estado=VENCIDOS"
+                onClick={() => setAbierto(false)}
+                className="flex gap-2.5 border-b border-nh-border px-4 py-2.5 hover:bg-white/5"
+              >
+                <Truck size={15} className="mt-0.5 shrink-0 text-nh-danger" aria-hidden />
+                <span className="min-w-0">
+                  <span className="block text-[13px] font-medium text-nh-strong">
+                    {vencidos} traslado{vencidos === 1 ? '' : 's'} sin confirmar a tiempo
+                  </span>
+                  <span className="block text-[12px] text-nh-muted">Mercancía en tránsito que el destino no ha contado</span>
+                </span>
+              </Link>
+            )}
+            {enInvestigacion > 0 && (
+              <Link
+                href="/inventario/traslados/investigaciones"
+                onClick={() => setAbierto(false)}
+                className="flex gap-2.5 border-b border-nh-border px-4 py-2.5 hover:bg-white/5"
+              >
+                <Search size={15} className="mt-0.5 shrink-0 text-nh-warning" aria-hidden />
+                <span className="min-w-0">
+                  <span className="block text-[13px] font-medium text-nh-strong">
+                    {enInvestigacion} faltante{enInvestigacion === 1 ? '' : 's'} de traslado en investigación
+                  </span>
+                  <span className="block text-[12px] text-nh-muted">Decida si apareció la mercancía o se carga al responsable</span>
                 </span>
               </Link>
             )}

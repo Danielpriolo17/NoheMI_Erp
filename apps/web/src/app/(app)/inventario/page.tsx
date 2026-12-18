@@ -22,7 +22,6 @@ function Acceso({ href, icono, titulo, descripcion }: { href: string; icono: Rea
 }
 
 const PENDIENTES = [
-  { titulo: 'Traslados entre bodegas', descripcion: 'Despacho, mercancía en tránsito y recepción en destino (RF-10).', icono: ArrowRightLeft, hito: 'Hito 2.4' },
   { titulo: 'Conteos cíclicos ABC y ajustes', descripcion: 'Conteo ciego, reconteo por tolerancia y ajustes autorizados (RF-11).', icono: ClipboardCheck, hito: 'Hito 2.5' },
 ] as const;
 
@@ -100,6 +99,16 @@ export default function PaginaInventario() {
                   icono={<PackageCheck size={20} strokeWidth={1.75} />}
                   titulo="Recepciones"
                   descripcion="Conteo ciego contra la OC, acta de discrepancias, costo con flete y causación en Cuentas por Pagar (RF-08)."
+                />
+              </li>
+            )}
+            {tienePermiso('traslados:leer') && (
+              <li>
+                <Acceso
+                  href="/inventario/traslados"
+                  icono={<ArrowRightLeft size={20} strokeWidth={1.75} />}
+                  titulo="Traslados entre bodegas"
+                  descripcion="Despacho con guía, mercancía en tránsito, conteo ciego en destino y faltantes en investigación (RF-10)."
                 />
               </li>
             )}
