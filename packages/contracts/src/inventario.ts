@@ -280,6 +280,8 @@ export const AjusteDetalle = AjusteResumen.extend({
   lineasDetalle: z.array(LineaAjuste),
   /** Motivo escrito por quien rechazó. */
   motivoRechazo: z.string().nullable(),
+  /** Conteo cíclico del que nació el ajuste (RF-11). */
+  conteo: z.object({ id: z.uuid(), numero: z.string() }).nullable(),
 });
 export type AjusteDetalle = z.infer<typeof AjusteDetalle>;
 

@@ -8,3 +8,4 @@ export * from './catalogo';
 export * from './inventario';
 export * from './compras';
 export * from './traslados';
+export * from './conteos';

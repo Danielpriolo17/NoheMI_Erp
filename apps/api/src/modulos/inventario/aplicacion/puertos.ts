@@ -1,11 +1,16 @@
 import type {
-  BodegaRef, CertificadoSerie, CuentaInvestigacion, DecisionInvestigacion, Existencia, FiltroAjustes, ListaBodegas, MovimientoKardex, ResponsableTransporte, ResumenTraslados,
-  SerieResumen, TrasladoDetalle, TrasladoResumen,
+    AlcanceConteoValidado, BodegaRef, CertificadoSerie, ConteoResumen, EstadoConteo, FiltroConteos, ResumenConteos, 
+    CuentaInvestigacion, DecisionInvestigacion, Existencia, FiltroAjustes, ListaBodegas, MovimientoKardex, 
+    ResponsableTransporte, ResumenTraslados,
+    TrasladoResumen,
+    TrasladoDetalle,
+    SerieResumen,
 } from '@nohemi/contracts';
 import type { DomainError, Result } from '@nohemi/domain-core';
 import type { ContextoPropuesta, LineaPropuesta, MotivoAjusteManual, ProductoAjustable } from '../dominio/ajustes';
-import type { LineaDespacho, LineaEnviada, ProductoTrasladable, ResultadoRecepcionTraslado } from '../dominio/traslados';
+import type { ClaseAbc, Evaluacion, LineaConDiferencia, LineaEvaluable, LineaPlanAjuste, MotivoDiferencia, SerieConocida } from '../dominio/conteos';
 import type { Naturaleza } from '../dominio/kardex';
+import { LineaDespacho, LineaEnviada, ProductoTrasladable, ResultadoRecepcionTraslado } from '../dominio/traslados';
 
 // — Motor de Kardex (lo usan ajustes y, en adelante, compras, traslados y ventas) —
 
@@ -135,6 +140,8 @@ export interface FilaAjusteDetalle {
   readonly creadoEn: string;
   readonly decididoEn: string | null;
   readonly motivoRechazo: string | null;
+  /** Conteo cíclico del que nació (RF-11). */
+  readonly conteo: { id: string; numero: string } | null;
   readonly lineas: readonly {
     readonly id: string;
     readonly producto: { id: string; sku: string; nombre: string; unidadBase: { codigo: string; decimales: number }; controlaSerie: boolean };
@@ -146,7 +153,7 @@ export interface FilaAjusteDetalle {
   }[];
 }
 
-export type FilaAjusteResumen = Omit<FilaAjusteDetalle, 'lineas' | 'motivoRechazo'> & {
+export type FilaAjusteResumen = Omit<FilaAjusteDetalle, 'lineas' | 'motivoRechazo' | 'conteo'> & {
   readonly lineas: number;
   /** null si alguna línea no tiene costo. */
   readonly valorTotal: string | null;
@@ -374,3 +381,172 @@ export interface TrasladosRepositorio {
 }
 
 export const TRASLADOS = Symbol('TRASLADOS');
+
+// — Conteos cíclicos (RF-11) —
+
+export interface BodegaConteo {
+  readonly id: string;
+  readonly codigo: string;
+  readonly sucursalId: string;
+  readonly esVirtual: boolean;
+  readonly activa: boolean;
+}
+
+export interface CandidatoConteo {
+  readonly productoId: string;
+  readonly clase: ClaseAbc | null;
+  readonly ubicacionId: string | null;
+  /** Tolerancia de reconteo de su categoría, en %. */
+  readonly tolerancia: string;
+  /** Ya está en otro conteo abierto de la bodega. */
+  readonly enOtroConteo: boolean;
+}
+
+export interface CabeceraConteo {
+  readonly id: string;
+  readonly numero: string;
+  readonly estado: EstadoConteo;
+  readonly bodegaId: string;
+  readonly sucursalId: string;
+  readonly creadoPorId: string;
+  readonly urgente: boolean;
+  /** Quienes registraron algún conteo (no pueden aprobar). */
+  readonly contadoresIds: readonly string[];
+}
+
+export interface LineaParaRegistrar {
+  readonly id: string;
+  readonly productoId: string;
+  readonly sku: string;
+  readonly decimales: number;
+  readonly controlaSerie: boolean;
+  readonly requiereReconteo: boolean;
+  readonly conteo1PorId: string | null;
+  readonly conteo2PorId: string | null;
+}
+
+export interface ConteoPersistible {
+  readonly bodegaId: string;
+  readonly alcance: Readonly<Record<string, unknown>>;
+  readonly urgente: boolean;
+  readonly creadoPorId: string;
+  readonly corte: Date;
+  readonly lineas: readonly CandidatoConteo[];
+}
+
+export interface AprobacionPersistible {
+  readonly conteoId: string;
+  readonly numero: string;
+  readonly bodegaId: string;
+  readonly urgente: boolean;
+  /** Quien programó el conteo: figura como solicitante de los ajustes (SoD con quien aprueba). */
+  readonly solicitanteId: string;
+  readonly aprobadorId: string;
+  readonly terminalId: string | null;
+  readonly justificacion: string;
+  readonly motivos: ReadonlyMap<string, MotivoDiferencia | null>;
+  readonly grupos: ReadonlyMap<MotivoDiferencia, readonly LineaPlanAjuste[]>;
+  readonly fechaContable: string;
+  readonly ahora: Date;
+}
+
+/** Fila de lista con los agregados de sus líneas. */
+export type FilaConteoResumen = Omit<ConteoResumen, 'alcance' | 'ira' | 'valorNeto'> & {
+  readonly alcance: unknown;
+  readonly sucursalId: string;
+  readonly exactas: number;
+  readonly evaluadas: number;
+  /** Σ diferencia × costo (el del ajuste o, antes de aprobar, el CPP vigente). */
+  readonly valorNeto: string | null;
+};
+
+export interface FilaLineaConteo {
+  readonly id: string;
+  readonly producto: { id: string; sku: string; nombre: string; unidadBase: string; decimales: number; controlaSerie: boolean };
+  readonly cpp: string;
+  readonly ubicacion: string | null;
+  readonly clase: ClaseAbc | null;
+  readonly agregada: boolean;
+  readonly requiereReconteo: boolean;
+  readonly congelado: string;
+  readonly tolerancia: string;
+  readonly conteo1: string | null;
+  readonly conteo1Por: { id: string; nombre: string } | null;
+  readonly teorico1: string | null;
+  readonly series1: string[];
+  readonly conteo2: string | null;
+  readonly conteo2Por: { id: string; nombre: string } | null;
+  readonly teorico2: string | null;
+  readonly series2: string[];
+  readonly diferencia: string | null;
+  readonly exacta: boolean | null;
+  readonly seriesFaltantes: string[];
+  readonly seriesSobrantes: string[];
+  readonly motivo: MotivoDiferencia | null;
+  readonly costoUnitario: string | null;
+}
+
+export interface FilaConteoDetalle {
+  readonly cabecera: FilaConteoResumen;
+  readonly creadoPorId: string;
+  readonly terminadoPor: { id: string; nombre: string } | null;
+  readonly aprobadoPor: { id: string; nombre: string } | null;
+  readonly justificacion: string | null;
+  readonly observacion: string | null;
+  readonly lineas: readonly FilaLineaConteo[];
+  readonly ajustes: readonly { id: string; numero: string; motivo: MotivoDiferencia }[];
+}
+
+export interface ExactitudPorClase {
+  readonly clase: ClaseAbc | 'SIN_CLASE';
+  readonly lineas: number;
+  readonly exactas: number;
+  readonly sobrantes: string;
+  readonly faltantes: string;
+}
+
+export interface ConteosRepositorio {
+  bodega(id: string): Promise<BodegaConteo | null>;
+  /** Valor crudo del parámetro conteos.frecuencia_dias. */
+  frecuencias(): Promise<unknown>;
+  /** Valor crudo del parámetro contabilidad.cuentas_ajuste_inventario. */
+  cuentas(): Promise<unknown>;
+  nombresCategorias(ids: readonly string[]): Promise<string[]>;
+  /** Productos que cumplen el alcance, los que llevan más tiempo sin contarse primero. */
+  seleccionar(a: AlcanceConteoValidado, frecuencias: Readonly<Record<ClaseAbc, number>>, ahora: Date): Promise<CandidatoConteo[]>;
+  /** Crea el conteo y congela el saldo físico de cada línea en la misma transacción. */
+  crear(d: ConteoPersistible): Promise<{ id: string; numero: string }>;
+  cabecera(id: string): Promise<CabeceraConteo | null>;
+  linea(conteoId: string, lineaId: string): Promise<LineaParaRegistrar | null>;
+  seriesConocidas(productoId: string, numeros: readonly string[]): Promise<Map<string, SerieConocida>>;
+  /** Guarda lo contado junto con el teórico de ese instante; falla si el conteo ya cambió de ronda. */
+  registrar(conteoId: string, lineaId: string, ronda: 1 | 2, usuarioId: string, cantidadBase: string, series: readonly string[], ahora: Date): Promise<Result<void, DomainError>>;
+  productoAgregable(productoId: string): Promise<{ sku: string; activo: boolean; esKit: boolean } | null>;
+  /** Producto encontrado fuera del alcance: su saldo al corte = físico actual − movimientos desde el corte. */
+  agregarLinea(conteoId: string, productoId: string): Promise<Result<{ lineaId: string }, DomainError>>;
+  lineasEvaluables(conteoId: string): Promise<LineaEvaluable[]>;
+  aplicarEvaluacion(
+    conteoId: string,
+    desde: 'EN_CONTEO' | 'EN_RECONTEO',
+    hacia: 'EN_RECONTEO' | 'PENDIENTE_APROBACION',
+    evaluaciones: readonly Evaluacion[],
+    usuarioId: string,
+  ): Promise<Result<void, DomainError>>;
+  lineasConDiferencia(conteoId: string): Promise<LineaConDiferencia[]>;
+  /** Ajustes por motivo directo al Kardex, motivo y costo en cada línea y conteo APROBADO. */
+  aprobar(d: AprobacionPersistible): Promise<Result<{ ajustes: { id: string; numero: string }[] }, DomainError>>;
+  anular(conteoId: string, motivo: string): Promise<boolean>;
+  listar(
+    f: Pick<FiltroConteos, 'estado' | 'bodegaId' | 'q'> & { aprobadoDesde?: Date; aprobadoHasta?: Date },
+    sucursales: readonly string[] | null,
+    limite: number,
+  ): Promise<{ filas: FilaConteoResumen[]; hayMas: boolean }>;
+  detalle(id: string): Promise<FilaConteoDetalle | null>;
+  resumen(sucursales: readonly string[] | null): Promise<ResumenConteos>;
+  exactitudPorClase(f: { bodegaId?: string | undefined; desde: Date; hasta: Date }, sucursales: readonly string[] | null): Promise<ExactitudPorClase[]>;
+  /** Valor de cada producto activo para el Pareto: costo de lo vendido desde `desde` o, sin ventas, valor del inventario. */
+  valoresAbc(desde: Date): Promise<{ base: 'VENTAS' | 'INVENTARIO'; items: { productoId: string; valor: string }[] }>;
+  guardarAbc(clases: ReadonlyMap<string, ClaseAbc>): Promise<void>;
+}
+
+export const CONTEOS = Symbol('CONTEOS');
