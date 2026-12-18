@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { ArrowRightLeft, Barcode, Boxes, ChevronRight, ClipboardCheck, ClipboardList, FileText, Fingerprint, FolderTree, History, PackageCheck, PackagePlus, Scissors, ScissorsLineDashed, ShoppingCart, Truck, Warehouse } from 'lucide-react';
-import { Badge, Card } from '@nohemi/ui';
+import { Card } from '@nohemi/ui';
 import { Migas } from '@/components/comun/Migas';
 import { ProtegerModulo } from '@/components/sesion/ProtegerModulo';
 import { useSesion } from '@/lib/sesion/SesionProvider';
@@ -20,10 +20,6 @@ function Acceso({ href, icono, titulo, descripcion }: { href: string; icono: Rea
     </Link>
   );
 }
-
-const PENDIENTES = [
-  { titulo: 'Conteos cíclicos ABC y ajustes', descripcion: 'Conteo ciego, reconteo por tolerancia y ajustes autorizados (RF-11).', icono: ClipboardCheck, hito: 'Hito 2.5' },
-] as const;
 
 export default function PaginaInventario() {
   const { tienePermiso } = useSesion();
@@ -112,6 +108,16 @@ export default function PaginaInventario() {
                 />
               </li>
             )}
+            {tienePermiso('traslados:leer') && (
+              <li>
+                <Acceso
+                  href="/inventario/conteos"
+                  icono={<ClipboardCheck size={20} strokeWidth={1.75} />}
+                  titulo="Conteos cíclicos ABC"
+                  descripcion="Corte con saldo congelado, conteo ciego desde el colector, reconteo por tolerancia, ajustes aprobados e IRA (RF-11)."
+                />
+              </li>
+            )}
             {tienePermiso('compras:leer') && (
               <li>
                 <Acceso
@@ -178,17 +184,6 @@ export default function PaginaInventario() {
             </li>
           </ul>
         )}
-
-        <section aria-labelledby="titulo-pendientes">
-          <h2 id="titulo-pendientes" className="mb-3 text-sm font-semibold text-nh-strong">Próximas pantallas del módulo</h2>
-          <ul className="grid gap-3 md:grid-cols-2">
-            {PENDIENTES.map((p) => (
-              <li key={p.titulo}>
-                <Card icono={<p.icono size={20} strokeWidth={1.75} />} titulo={p.titulo} descripcion={p.descripcion} extra={<Badge tono="alerta">{p.hito}</Badge>} className="h-full" />
-              </li>
-            ))}
-          </ul>
-        </section>
       </div>
     </ProtegerModulo>
   );

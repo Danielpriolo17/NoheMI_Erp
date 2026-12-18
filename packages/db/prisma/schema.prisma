@@ -763,6 +763,7 @@ model Usuario {
   clientes               Cliente[]
   conteo_aprobador       ConteoCiclico[]        @relation("ConteoAprobador")
   conteo_creador         ConteoCiclico[]        @relation("ConteoCreador")
+  conteos_terminados     ConteoCiclico[]        @relation("ConteoTerminador")
   conteo_primero         ConteoLinea[]          @relation("ConteoPrimero")
   conteo_segundo         ConteoLinea[]          @relation("ConteoSegundo")
   cotizacions            Cotizacion[]
@@ -1793,42 +1794,64 @@ model CuentaInvestigacion {
 
 /// RF-11: conteo cíclico ciego con saldo teórico congelado al corte
 model ConteoCiclico {
-  id              String       @id @default(uuid(7)) @db.Uuid
-  numero          String       @unique @db.VarChar(30)
-  bodega_id       String       @db.Uuid
-  alcance         Json /// { pasillos?, categorias?, abc? }
-  es_urgente      Boolean      @default(false) /// CB-02
-  estado          EstadoConteo @default(PROGRAMADO)
-  creado_por_id   String       @db.Uuid
-  corte_en        DateTime?    @db.Timestamptz(3)
-  aprobado_por_id String?      @db.Uuid
-  aprobado_en     DateTime?    @db.Timestamptz(3)
-  creado_en       DateTime     @default(now()) @db.Timestamptz(3)
+  id               String       @id @default(uuid(7)) @db.Uuid
+  numero           String       @unique @db.VarChar(30)
+  bodega_id        String       @db.Uuid
+  alcance          Json /// { clases?, categoriaIds?, pasillos?, productoIds?, soloVencidos? }
+  es_urgente       Boolean      @default(false) /// CB-02
+  estado           EstadoConteo @default(EN_CONTEO)
+  creado_por_id    String       @db.Uuid
+  corte_en         DateTime     @db.Timestamptz(3)
+  terminado_por_id String?      @db.Uuid /// cerró la última ronda: propone los ajustes
+  aprobado_por_id  String?      @db.Uuid
+  aprobado_en      DateTime?    @db.Timestamptz(3)
+  justificacion    String? /// de la aprobación (≥ 10 caracteres)
+  observacion      String?      @db.VarChar(300) /// motivo de la anulación
+  creado_en        DateTime     @default(now()) @db.Timestamptz(3)
 
-  bodega       Bodega   @relation(fields: [bodega_id], references: [id])
-  creado_por   Usuario  @relation("ConteoCreador", fields: [creado_por_id], references: [id])
-  aprobado_por Usuario? @relation("ConteoAprobador", fields: [aprobado_por_id], references: [id])
+  bodega        Bodega   @relation(fields: [bodega_id], references: [id])
+  creado_por    Usuario  @relation("ConteoCreador", fields: [creado_por_id], references: [id])
+  terminado_por Usuario? @relation("ConteoTerminador", fields: [terminado_por_id], references: [id])
+  aprobado_por  Usuario? @relation("ConteoAprobador", fields: [aprobado_por_id], references: [id])
 
   // — relaciones inversas —
   ajuste_inventarios AjusteInventario[]
   conteo_lineas      ConteoLinea[]
 
+  @@index([estado, bodega_id], map: "conteo_ciclico_estado_idx")
+  @@index([bodega_id, corte_en], map: "conteo_ciclico_bodega_idx")
   @@map("conteo_ciclico")
   @@schema("public")
 }
 
 model ConteoLinea {
-  id                String   @id @default(uuid(7)) @db.Uuid
-  conteo_id         String   @db.Uuid
-  producto_id       String   @db.Uuid
-  ubicacion_id      String?  @db.Uuid
-  saldo_congelado   Decimal  @db.Decimal(18, 4) /// NUNCA expuesto al conteador
-  conteo_1          Decimal? @db.Decimal(18, 4)
-  conteo_1_por_id   String?  @db.Uuid
-  conteo_2          Decimal? @db.Decimal(18, 4)
-  conteo_2_por_id   String?  @db.Uuid
-  requiere_reconteo Boolean  @default(false)
-  diferencia_final  Decimal? @db.Decimal(18, 4)
+  id                String            @id @default(uuid(7)) @db.Uuid
+  conteo_id         String            @db.Uuid
+  producto_id       String            @db.Uuid
+  ubicacion_id      String?           @db.Uuid
+  saldo_congelado   Decimal           @db.Decimal(18, 4) /// NUNCA expuesto al conteador
+  clase             ClasificacionAbc? /// clase ABC al corte
+  tolerancia_pct    Decimal           @default(0) @db.Decimal(5, 2) /// de la categoría, al corte
+  agregada          Boolean           @default(false) /// encontrada durante el conteo, fuera del alcance
+  conteo_1          Decimal?          @db.Decimal(18, 4)
+  conteo_1_por_id   String?           @db.Uuid
+  conteo_1_en       DateTime?         @db.Timestamptz(3)
+  teorico_1         Decimal?          @db.Decimal(18, 4) /// saldo del sistema al registrar el conteo 1
+  series_1          String[]          @default([]) @db.VarChar(80)
+  series_teoricas_1 String[]          @default([]) @db.VarChar(80)
+  conteo_2          Decimal?          @db.Decimal(18, 4)
+  conteo_2_por_id   String?           @db.Uuid
+  conteo_2_en       DateTime?         @db.Timestamptz(3)
+  teorico_2         Decimal?          @db.Decimal(18, 4)
+  series_2          String[]          @default([]) @db.VarChar(80)
+  series_teoricas_2 String[]          @default([]) @db.VarChar(80)
+  requiere_reconteo Boolean           @default(false)
+  diferencia_final  Decimal?          @db.Decimal(18, 4)
+  series_faltantes  String[]          @default([]) @db.VarChar(80)
+  series_sobrantes  String[]          @default([]) @db.VarChar(80)
+  exacta            Boolean? /// dentro de la tolerancia en el conteo final (IRA)
+  motivo            MotivoAjuste? /// lo tipifica quien aprueba
+  costo_unitario    Decimal?          @db.Decimal(18, 6) /// costo con que se ajustó la diferencia
 
   conteo       ConteoCiclico @relation(fields: [conteo_id], references: [id])
   producto     Producto      @relation(fields: [producto_id], references: [id])
@@ -1837,6 +1860,8 @@ model ConteoLinea {
   conteo_2_por Usuario?      @relation("ConteoSegundo", fields: [conteo_2_por_id], references: [id])
 
   @@unique([conteo_id, producto_id, ubicacion_id])
+  @@unique([conteo_id, producto_id], map: "conteo_linea_producto_key")
+  @@index([producto_id], map: "conteo_linea_producto_idx")
   @@map("conteo_linea")
   @@schema("public")
 }
@@ -1864,6 +1889,7 @@ model AjusteInventario {
   // — relaciones inversas —
   ajuste_lineas AjusteLinea[]
 
+  @@index([conteo_id], map: "ajuste_inventario_conteo_idx")
   @@map("ajuste_inventario")
   @@schema("public")
 }

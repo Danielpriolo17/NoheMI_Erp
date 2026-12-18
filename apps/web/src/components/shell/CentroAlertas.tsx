@@ -2,8 +2,8 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { AlertOctagon, AlertTriangle, Bell, CheckCircle2, PackageCheck, PackageX, Search, Truck } from 'lucide-react';
-import { ListaAlertasFiscales, ListaRecepciones, ResumenAlertasStock, ResumenTraslados } from '@nohemi/contracts';
+import { AlertOctagon, AlertTriangle, Bell, CheckCircle2, ClipboardCheck, PackageCheck, PackageX, Search, Siren, Truck } from 'lucide-react';
+import { ListaAlertasFiscales, ListaRecepciones, ResumenAlertasStock, ResumenConteos, ResumenTraslados } from '@nohemi/contracts';
 import { IconButton } from '@nohemi/ui';
 import { useRecurso } from '@/hooks/useRecurso';
 import { EVENTO_ALERTAS } from '@/lib/alertas/eventos';
@@ -14,7 +14,7 @@ import { useTelemetria } from '@/lib/telemetria';
 /** Cada cuánto se reconsultan las alertas fiscales (además de al volver a la pestaña). */
 const REFRESCO_MS = 5 * 60_000;
 
-/** Campana del header: alertas fiscales (RF-03), de stock (RF-09), recepciones (RF-08), traslados (RF-10) y antifraude (RF-31). */
+/** Campana del header: alertas fiscales (RF-03), de stock (RF-09), recepciones (RF-08), traslados (RF-10), conteos (RF-11) y antifraude (RF-31). */
 export function CentroAlertas() {
   const { tienePermiso } = useSesion();
   const { alertasPendientes } = useTelemetria();
@@ -22,6 +22,7 @@ export function CentroAlertas() {
   const stock = useRecurso(tienePermiso('compras:leer') ? '/inventario/alertas-stock' : null, ResumenAlertasStock);
   const recepciones = useRecurso(tienePermiso('recepcion:aprobar') ? '/compras/recepciones?estado=PENDIENTE_APROBACION' : null, ListaRecepciones);
   const traslados = useRecurso(tienePermiso('traslados:leer') ? '/inventario/traslados/resumen' : null, ResumenTraslados);
+  const conteos = useRecurso(tienePermiso('conteos:leer') ? '/inventario/conteos/resumen' : null, ResumenConteos);
   const [abierto, setAbierto] = useState(false);
   const idPanel = useId();
   const raiz = useRef<HTMLDivElement>(null);
@@ -30,8 +31,9 @@ export function CentroAlertas() {
   const { recargar: recargarRecepciones } = recepciones;
   const { recargar: recargarTraslados } = traslados;
 
+  const { recargar: recargarConteos } = conteos;
   useEffect(() => {
-    const recargar = () => Promise.all([recargarFiscales(), recargarStock(), recargarRecepciones(), recargarTraslados()]);
+    const recargar = () => Promise.all([recargarFiscales(), recargarStock(), recargarRecepciones(), recargarTraslados(), recargarConteos()]);
     const id = window.setInterval(() => void recargar(), REFRESCO_MS);
     const alVolver = () => document.visibilityState === 'visible' && void recargar();
     const alCambiar = () => void recargar();
@@ -42,7 +44,7 @@ export function CentroAlertas() {
       document.removeEventListener('visibilitychange', alVolver);
       window.removeEventListener(EVENTO_ALERTAS, alCambiar);
     };
-  }, [recargarFiscales, recargarStock, recargarRecepciones, recargarTraslados]);
+  }, [recargarFiscales, recargarStock, recargarRecepciones, recargarTraslados, recargarConteos]);
 
   useEffect(() => {
     if (!abierto) return;
@@ -63,7 +65,9 @@ export function CentroAlertas() {
   const porAprobar = recepciones.datos?.elementos.length ?? 0;
   const vencidos = traslados.datos?.vencidos ?? 0;
   const enInvestigacion = traslados.datos?.investigacionesPendientes ?? 0;
-  const total = alertas.length + urgentesStock + porAprobar + vencidos + enInvestigacion + alertasPendientes;
+  const conteosPorAprobar = tienePermiso('traslados:aprobar') ? (conteos.datos?.porAprobar ?? 0) : 0;
+  const conteosUrgentes = conteos.datos?.urgentes ?? 0;
+  const total = alertas.length + urgentesStock + porAprobar + vencidos + enInvestigacion + conteosPorAprobar + conteosUrgentes + alertasPendientes;
   const elementosStock = (s?.elementos ?? []).filter((a) => a.nivel !== 'SOBRE_MAXIMO').slice(0, 5);
 
   return (
@@ -115,6 +119,32 @@ export function CentroAlertas() {
                     {porAprobar} recepci{porAprobar === 1 ? 'ón' : 'ones'} por aprobar
                   </span>
                   <span className="block text-[12px] text-nh-muted">Actas de discrepancia o fletes que esperan su decisión</span>
+                  </span>
+              </Link>
+            )}
+            {conteosUrgentes > 0 && (
+              <Link href="/inventario/conteos" onClick={() => setAbierto(false)} className="flex gap-2.5 border-b border-nh-border px-4 py-2.5 hover:bg-white/5">
+                <Siren size={15} className="mt-0.5 shrink-0 text-nh-danger" aria-hidden />
+                <span className="min-w-0">
+                  <span className="block text-[13px] font-medium text-nh-strong">
+                    {conteosUrgentes} conteo{conteosUrgentes === 1 ? '' : 's'} urgente{conteosUrgentes === 1 ? '' : 's'} abierto{conteosUrgentes === 1 ? '' : 's'}
+                  </span>
+                  <span className="block text-[12px] text-nh-muted">Stock fantasma por verificar: el producto no se vende hasta aprobar el conteo</span>
+                </span>
+              </Link>
+            )}
+            {conteosPorAprobar > 0 && (
+              <Link
+                href="/inventario/conteos?estado=PENDIENTE_APROBACION"
+                onClick={() => setAbierto(false)}
+                className="flex gap-2.5 border-b border-nh-border px-4 py-2.5 hover:bg-white/5"
+              >
+                <ClipboardCheck size={15} className="mt-0.5 shrink-0 text-nh-warning" aria-hidden />
+                <span className="min-w-0">
+                  <span className="block text-[13px] font-medium text-nh-strong">
+                    {conteosPorAprobar} conteo{conteosPorAprobar === 1 ? '' : 's'} cíclico{conteosPorAprobar === 1 ? '' : 's'} por aprobar
+                  </span>
+                  <span className="block text-[12px] text-nh-muted">Revise las diferencias y asigne su motivo</span>
                 </span>
               </Link>
             )}

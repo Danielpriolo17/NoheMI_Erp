@@ -150,6 +150,16 @@ export function DetalleAjuste({ id, recienCreado }: { id: string; recienCreado: 
             {a.bodega.nombre} <span className="font-mono text-[12px] text-nh-muted">{a.bodega.codigo}</span>
           </dd>
         </div>
+        {a.conteo && (
+          <div>
+            <dt className="text-[11px] uppercase tracking-wider text-nh-muted">Origen</dt>
+            <dd>
+              <Link href={`/inventario/conteos/${a.conteo.id}`} className="font-mono text-nh-primary-bright hover:underline">
+                Conteo {a.conteo.numero}
+              </Link>
+            </dd>
+          </div>
+        )}
         {verCostos && (
           <div>
             <dt className="text-[11px] uppercase tracking-wider text-nh-muted">Impacto en inventario</dt>

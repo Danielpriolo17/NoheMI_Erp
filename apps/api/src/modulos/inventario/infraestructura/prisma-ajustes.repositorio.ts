@@ -165,6 +165,7 @@ export class PrismaAjustesRepositorio implements AjustesRepositorio {
       where: { id },
       include: {
         ...incluirCabecera,
+        conteo: { select: { id: true, numero: true } },
         ajuste_lineas: {
           select: {
             id: true,
@@ -192,6 +193,7 @@ export class PrismaAjustesRepositorio implements AjustesRepositorio {
     return {
       ...comun(a, d?.en ?? null),
       motivoRechazo: a.estado === 'RECHAZADO' ? (d?.motivo ?? null) : null,
+      conteo: a.conteo ? { id: a.conteo.id, numero: a.conteo.numero } : null,
       lineas: a.ajuste_lineas.map((l) => ({
         id: l.id,
         producto: { id: l.producto.id, sku: l.producto.sku, nombre: l.producto.nombre, unidadBase: l.producto.unidad_base, controlaSerie: l.producto.controla_serie },
