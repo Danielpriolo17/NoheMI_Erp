@@ -21,7 +21,7 @@ export type CodigoError =
   | 'QR_UTILIZADO'
   | 'TRANSICION_INVALIDA'
   | 'AUDITORIA_INMUTABLE'
-  |  'REQUIERE_APROBACION'
+  | 'REQUIERE_APROBACION'
   // Identidad y acceso (Módulo 1)
   | 'CREDENCIALES_INVALIDAS'
   | 'CUENTA_BLOQUEADA'
@@ -30,7 +30,21 @@ export type CodigoError =
   | 'TERMINAL_INVALIDA'
   | 'NO_AUTENTICADO'
   | 'PROHIBIDO'
-  | 'ORIGEN_NO_PERMITIDO';
+  | 'ORIGEN_NO_PERMITIDO'
+  | 'CAMBIO_CLAVE_REQUERIDO'
+  // Autorizaciones de supervisor (RF-01)
+  | 'AUTORIZACION_RECHAZADA'
+  | 'PIN_BLOQUEADO'
+  | 'APROBACION_INVALIDA'
+  // Parámetros fiscales y terminales (RF-03, RF-04)
+  | 'NO_ENCONTRADO'
+  | 'DUPLICADO'
+  | 'RANGO_SOLAPADO'
+  | 'SIN_NUMERACION'
+  | 'NUMERACION_AGOTADA'
+  | 'RESOLUCION_NO_VIGENTE'
+  // Catálogo (RF-05): otro usuario modificó el registro antes de guardar
+  | 'VERSION_DESACTUALIZADA';
 
 export interface DomainError {
   readonly codigo: CodigoError;

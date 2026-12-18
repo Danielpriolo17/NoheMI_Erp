@@ -1,13 +1,18 @@
+'use client';
+
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import { Badge, Card, KpiRow } from '@nohemi/ui';
-import { MODULOS } from '@/config/navegation';
+import { useModulosPermitidos } from '@/lib/sesion/modulos';
+import { useSesionActiva } from '@/lib/sesion/SesionProvider';
 
 export default function Inicio() {
+  const modulos = useModulosPermitidos();
+  const sesion = useSesionActiva();
   return (
     <div className="mx-auto max-w-7xl space-y-8">
       <header>
-        <p className="text-[12px] font-medium uppercase tracking-wider text-nh-muted">Centro de operaciones</p>
+        <p className="text-[12px] font-medium uppercase tracking-wider text-nh-muted">Centro de operaciones · Hola, {sesion.usuario.nombre.split(' ')[0]}</p>
         <h1 className="mt-1 text-2xl font-semibold text-nh-strong">NoheMI · ERP + POS Ferretero</h1>
         <p className="mt-2 max-w-2xl text-[13px] leading-5 text-nh-muted">
           Plataforma unificada de inventario, caja, cartera, logística y rentabilidad. Seleccione un módulo o use{' '}
@@ -17,17 +22,17 @@ export default function Inicio() {
 
       <KpiRow
         items={[
-          { etiqueta: 'Módulos', valor: '7' },
+          { etiqueta: 'Módulos habilitados', valor: `${modulos.length} / 7` },
           { etiqueta: 'Requerimientos funcionales', valor: '31' },
           { etiqueta: 'Casos de borde', valor: '7' },
-          { etiqueta: 'Hito en curso', valor: '1.2', tono: 'exito' },
+          { etiqueta: 'Hito en curso', valor: '1.3', tono: 'exito' },
         ]}
       />
 
       <section aria-labelledby="titulo-modulos">
         <h2 id="titulo-modulos" className="mb-3 text-sm font-semibold text-nh-strong">Módulos</h2>
         <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {MODULOS.map((m) => (
+          {modulos.map((m) => (
             <li key={m.slug}>
               <Link href={`/${m.slug}`} className="group block h-full rounded-md [&>section]:h-full [&>section]:transition-colors hover:[&>section]:border-nh-primary/60">
                 <Card

@@ -177,12 +177,14 @@ describe('Segregación de funciones', () => {
     const t = await q(`INSERT INTO tercero (id, tipo_identificacion, numero_identificacion, razon_social, creado_por_id, actualizado_en)
       VALUES (gen_random_uuid(), 'NIT', $1, 'Proveedor', $2, now()) RETURNING id`, [String(Date.now()), creador]);
     const pr = await q(`INSERT INTO proveedor (id, tercero_id, creado_por_id) VALUES (gen_random_uuid(), $1, $2) RETURNING id`, [t.rows[0].id, creador]);
-    const oc = await q(`INSERT INTO orden_compra (id, numero, proveedor_id, sucursal_id, bodega_id, estado, fecha, creada_por_id, aprobada_por_id, actualizado_en)
-      VALUES (gen_random_uuid(), $1, $2, $3, $4, 'APROBADA', current_date, $5, $6, now()) RETURNING id`,
+    const oc = await q(`INSERT INTO orden_compra (id, numero, proveedor_id, sucursal_id, bodega_id, estado, fecha, creada_por_id, aprobada_por_id, aprobada_en, actualizado_en)
+      VALUES (gen_random_uuid(), $1, $2, $3, $4, 'APROBADA', current_date, $5, $6, now(), now()) RETURNING id`,
       [`OC-${Date.now()}`, pr.rows[0].id, s.sucursalId, s.bodegaId, creador, aprobador]);
     const e = await pgError(q(`INSERT INTO recepcion (id, numero, orden_compra_id, bodega_id, recibido_por_id, fecha_contable)
       VALUES (gen_random_uuid(), $1, $2, $3, $4, current_date)`, [`RC-${Date.now()}`, oc.rows[0].id, s.bodegaId, creador]));
     expect(e.code).toBe('NH010');
+    // No deja una OC sin líneas "por recibir" en la base de desarrollo
+    await q(`UPDATE orden_compra SET estado = 'ANULADA' WHERE id = $1`, [oc.rows[0].id]);
   });
 
   it('SoD estática: un usuario no puede reunir permisos en conflicto', async () => {

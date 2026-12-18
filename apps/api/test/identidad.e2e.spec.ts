@@ -45,6 +45,7 @@ async function crearUsuario(roles: string[], extra: { estado?: 'ACTIVO' | 'BLOQU
       nombre_completo: `Prueba ${roles.join('+')}`,
       password_hash: await new Argon2Hasher().generar(CLAVE),
       estado: extra.estado ?? 'ACTIVO',
+      debe_cambiar_clave: false,
       usuario_rol_usuario: { create: ids.map((r) => ({ rol_id: r.id })) },
     },
   });
@@ -74,6 +75,9 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // Sedes y cajas de prueba quedan inactivas: no deben aparecer en las pantallas de desarrollo
+  await prisma.terminal.updateMany({ where: { sucursal: { nombre: 'Sede Norte' } }, data: { estado: 'INACTIVO' } });
+  await prisma.sucursal.updateMany({ where: { nombre: 'Sede Norte' }, data: { estado: 'INACTIVO' } });
   await app.close();
   await prisma.$disconnect();
   redis.disconnect();

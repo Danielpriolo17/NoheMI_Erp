@@ -36,3 +36,24 @@ export const SesionRespuesta = z.object({
   expiraAbsolutaEn: z.iso.datetime(),
 });
 export type SesionRespuesta = z.infer<typeof SesionRespuesta>;
+
+/** Política de contraseñas (RNF-03): longitud ≥ 12, al menos 3 de 4 tipos de carácter. */
+export const ClaveSegura = z
+  .string()
+  .min(12, 'Mínimo 12 caracteres')
+  .max(128, 'Máximo 128 caracteres')
+  .refine(
+    (v) => [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(v)).length >= 3,
+    'Combine al menos 3 de: minúsculas, mayúsculas, números y símbolos',
+  );
+
+/** POST /api/v1/auth/cambiar-clave */
+export const CambioClaveSolicitud = z
+  .object({
+    actual: z.string().min(1, 'Ingrese la contraseña actual').max(256),
+    nueva: ClaveSegura,
+    confirmacion: z.string(),
+  })
+  .refine((d) => d.nueva === d.confirmacion, { path: ['confirmacion'], message: 'La confirmación no coincide' })
+  .refine((d) => d.nueva !== d.actual, { path: ['nueva'], message: 'La nueva contraseña debe ser distinta de la actual' });
+export type CambioClaveSolicitud = z.infer<typeof CambioClaveSolicitud>;

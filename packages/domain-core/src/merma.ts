@@ -32,7 +32,7 @@ export function evaluarMermaCorte(
   const pct = dec(acumulado.mermaMes).plus(nueva).div(salidas).times(CIEN);
   if (pct.gt(dec(topePct))) {
     return err(
-      domainError('MERMA_EXCEDIDA', `La merma acumulada (${pct.toFixed(2)} %) supera el tope de ${dec(topePct).toFixed(2)} %`, {
+      domainError('MERMA_EXCEDIDA', `La merma acumulada (${pct.toFixed(2).replace('.', ',')} %) supera el tope de ${dec(topePct).toFixed(2).replace('.', ',')} %`, {
         porcentaje: pct.toFixed(4),
         tope: dec(topePct).toFixed(2),
       }),

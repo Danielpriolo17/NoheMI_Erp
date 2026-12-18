@@ -2,8 +2,9 @@
 
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { MODULOS, type EnlaceUtilidad } from '@/config/navegation';
+import type { EnlaceUtilidad } from '@/config/navegacion';
 import { useAtajos, type MapaAtajos } from '@/hooks/UseAtajos';
+import { useModulosPermitidos } from '@/lib/sesion/modulos';
 import { CommandPalette, type ModoPaleta } from './CommandPalette';
 import { Sidebar } from './Sidebar';
 import { StatusBar } from './StatusBar';
@@ -16,6 +17,7 @@ import { TopNavbar } from './TopNavbar';
 export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const ruta = usePathname();
+  const modulos = useModulosPermitidos();
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [paleta, setPaleta] = useState<ModoPaleta | null>(null);
 
@@ -51,9 +53,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         setMenuAbierto(false);
       },
     };
-    for (const m of MODULOS) mapa[`alt+${m.numero}`] = () => router.push(`/${m.slug}`);
+    for (const m of modulos) mapa[`alt+${m.numero}`] = () => router.push(`/${m.slug}`);
     return mapa;
-  }, [router]);
+  }, [modulos, router]);
   useAtajos(atajos, paleta === null);
 
   return (

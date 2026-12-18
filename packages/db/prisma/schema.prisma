@@ -15,7 +15,7 @@
 // =============================================================================
 
 generator client {
-  provider     = "prisma-client"
+  provider = "prisma-client"
   output       = "../src/generated/prisma"
   moduleFormat = "cjs"
 }
@@ -42,7 +42,7 @@ enum TipoBodega {
   PATIO_GRANEL
   CUARENTENA
   CUSTODIA // área física separada (opcional); el saldo contable de custodia está en inventario_saldo.custodia
-  TRANSITO // virtual — RF-10
+  TRANSITO // virtual — RF-10 (una por sucursal: índice parcial bodega_virtual_por_sucursal_key)
   INVESTIGACION // virtual — faltantes de traslado RF-10
 
   @@schema("public")
@@ -266,6 +266,7 @@ enum MotivoAjuste {
   STOCK_FANTASMA
   CONTEO_CICLICO
   CONCILIACION_CONTINGENCIA
+  INVENTARIO_INICIAL
 
   @@schema("public")
 }
@@ -693,6 +694,7 @@ model Bodega {
   preventa_lineas     PreventaLinea[]
   recepcions          Recepcion[]
   series              Serie[]
+  serie_movimientos   SerieMovimiento[]
   terminals           Terminal[]
   traslado_destino    Traslado[]          @relation("TrasladoDestino")
   traslado_origen     Traslado[]          @relation("TrasladoOrigen")
@@ -761,10 +763,12 @@ model Usuario {
   clientes               Cliente[]
   conteo_aprobador       ConteoCiclico[]        @relation("ConteoAprobador")
   conteo_creador         ConteoCiclico[]        @relation("ConteoCreador")
+  conteos_terminados     ConteoCiclico[]        @relation("ConteoTerminador")
   conteo_primero         ConteoLinea[]          @relation("ConteoPrimero")
   conteo_segundo         ConteoLinea[]          @relation("ConteoSegundo")
   cotizacions            Cotizacion[]
-  cuenta_investigacions  CuentaInvestigacion[]
+  cuenta_investigacions  CuentaInvestigacion[] @relation("CuentaInvestigacionResponsable")
+  cuentas_investigacion_resueltas CuentaInvestigacion[] @relation("CuentaInvestigacionResolutor")
   empleado               Empleado?
   evento_cajons          EventoCajon[]
   evento_carritos        EventoCarrito[]
@@ -789,6 +793,7 @@ model Usuario {
   pagos                  Pago[]
   periodo_contables      PeriodoContable[]
   periodo_nominas        PeriodoNomina[]
+  serie_movimientos      SerieMovimiento[]
   prestamos              Prestamo[]
   preventas              Preventa[]
   proveedor_creador      Proveedor[]            @relation("ProveedorCreador")
@@ -1342,6 +1347,7 @@ model KardexMovimiento {
   terminal Terminal? @relation(fields: [terminal_id], references: [id])
 
   @@index([producto_id, bodega_id, id])
+  @@index([producto_id, bodega_id, fecha_contable, id], map: "kardex_producto_fecha_idx")
   @@index([documento_tipo, documento_id])
   @@index([fecha_contable])
   @@map("kardex_movimiento")
@@ -1415,8 +1421,34 @@ model Serie {
   factura_linea   FacturaLinea?   @relation(fields: [factura_linea_id], references: [id])
   orden_salida    OrdenSalida?    @relation(fields: [orden_salida_id], references: [id])
 
+  // — relaciones inversas —
+  movimientos SerieMovimiento[]
+
   @@unique([producto_id, numero])
   @@map("serie")
+  @@schema("public")
+}
+
+/// Bitácora inalterable de cada número de serie (certificado de trazabilidad RF-09)
+model SerieMovimiento {
+  id               BigInt        @id @default(autoincrement())
+  serie_id         String        @db.Uuid
+  estado_anterior  EstadoSerie?
+  estado_nuevo     EstadoSerie
+  bodega_id        String?       @db.Uuid
+  documento_tipo   TipoDocumento
+  documento_id     String        @db.Uuid
+  documento_numero String        @db.VarChar(40)
+  usuario_id       String        @db.Uuid
+  creado_en        DateTime      @default(now()) @db.Timestamptz(3)
+
+  serie   Serie   @relation(fields: [serie_id], references: [id])
+  bodega  Bodega? @relation(fields: [bodega_id], references: [id])
+  usuario Usuario @relation(fields: [usuario_id], references: [id])
+
+  @@index([serie_id, id], map: "serie_movimiento_serie_idx")
+  @@index([documento_tipo, documento_id], map: "serie_movimiento_documento_idx")
+  @@map("serie_movimiento")
   @@schema("public")
 }
 
@@ -1504,6 +1536,7 @@ model ProveedorProducto {
   producto  Producto  @relation(fields: [producto_id], references: [id])
 
   @@id([proveedor_id, producto_id])
+  @@index([producto_id], map: "proveedor_producto_producto_idx")
   @@map("proveedor_producto")
   @@schema("public")
 }
@@ -1538,6 +1571,7 @@ model OrdenCompra {
   recepcions          Recepcion[]
 
   @@index([proveedor_id, fecha])
+  @@index([estado, bodega_id, fecha], map: "orden_compra_estado_idx")
   @@map("orden_compra")
   @@schema("public")
 }
@@ -1562,6 +1596,7 @@ model OrdenCompraLinea {
   // — relaciones inversas —
   recepcion_lineas RecepcionLinea[]
 
+  @@unique([orden_compra_id, producto_id], map: "oc_linea_producto_unica")
   @@index([orden_compra_id])
   @@map("orden_compra_linea")
   @@schema("public")
@@ -1582,6 +1617,7 @@ model Recepcion {
   aprobada_por_id          String?         @db.Uuid
   aprobada_en              DateTime?       @db.Timestamptz(3)
   fecha_contable           DateTime        @db.Date
+  observacion              String?         @db.VarChar(300) /// nota de quien decide (motivo del rechazo)
   creado_en                DateTime        @default(now()) @db.Timestamptz(3)
 
   orden_compra OrdenCompra @relation(fields: [orden_compra_id], references: [id])
@@ -1594,7 +1630,9 @@ model Recepcion {
   factura_proveedors FacturaProveedor[]
   recepcion_lineas   RecepcionLinea[]
 
+  /// Índice único parcial recepcion_abierta_por_oc_key (solo SQL): una recepción abierta por OC
   @@index([orden_compra_id])
+  @@index([estado, bodega_id, creado_en], map: "recepcion_estado_idx")
   @@map("recepcion")
   @@schema("public")
 }
@@ -1608,6 +1646,8 @@ model RecepcionLinea {
   cantidad_averiada_base Decimal @default(0) @db.Decimal(18, 4)
   costo_unitario_base    Decimal @default(0) @db.Decimal(18, 6) /// incluye flete/seguro prorrateado
   ubicacion_id           String? @db.Uuid
+  series_escaneadas      String[] @default([]) @db.VarChar(80) /// se registran en inventario al aprobar
+  observacion            String?  @db.VarChar(200)
 
   recepcion          Recepcion         @relation(fields: [recepcion_id], references: [id])
   orden_compra_linea OrdenCompraLinea? @relation(fields: [orden_compra_linea_id], references: [id])
@@ -1618,6 +1658,7 @@ model RecepcionLinea {
   acta_discrepancias ActaDiscrepancia[]
   series             Serie[]
 
+  @@unique([recepcion_id, producto_id], map: "recepcion_linea_producto_key")
   @@index([recepcion_id])
   @@map("recepcion_linea")
   @@schema("public")
@@ -1642,6 +1683,7 @@ model ActaDiscrepancia {
   producto        Producto        @relation(fields: [producto_id], references: [id])
   aprobada_por    Usuario?        @relation(fields: [aprobada_por_id], references: [id])
 
+  @@index([recepcion_id], map: "acta_discrepancia_recepcion_idx")
   @@map("acta_discrepancia")
   @@schema("public")
 }
@@ -1681,6 +1723,9 @@ model Traslado {
   despachado_en             DateTime       @default(now()) @db.Timestamptz(3)
   recibido_en               DateTime?      @db.Timestamptz(3)
   fecha_contable            DateTime       @db.Date
+  transportador             String?        @db.VarChar(120) /// texto libre mientras no haya flota registrada
+  vehiculo_placa            String?        @db.VarChar(10)
+  observacion               String?        @db.VarChar(300) /// motivo de anulación
 
   bodega_origen          Bodega    @relation("TrasladoOrigen", fields: [bodega_origen_id], references: [id])
   bodega_destino         Bodega    @relation("TrasladoDestino", fields: [bodega_destino_id], references: [id])
@@ -1695,6 +1740,8 @@ model Traslado {
   traslado_lineas       TrasladoLinea[]
 
   @@index([estado, limite_confirmacion])
+  @@index([bodega_destino_id, estado], map: "traslado_destino_idx")
+  @@index([bodega_origen_id, estado], map: "traslado_origen_idx")
   @@map("traslado")
   @@schema("public")
 }
@@ -1706,10 +1753,13 @@ model TrasladoLinea {
   cantidad_enviada_base  Decimal  @db.Decimal(18, 4)
   cantidad_recibida_base Decimal? @db.Decimal(18, 4)
   costo_unitario         Decimal  @db.Decimal(18, 6)
+  series_enviadas        String[] @default([]) @db.VarChar(80)
+  series_recibidas       String[] @default([]) @db.VarChar(80)
 
   traslado Traslado @relation(fields: [traslado_id], references: [id])
   producto Producto @relation(fields: [producto_id], references: [id])
 
+  @@unique([traslado_id, producto_id], map: "traslado_linea_producto_key")
   @@index([traslado_id])
   @@map("traslado_linea")
   @@schema("public")
@@ -1726,10 +1776,17 @@ model CuentaInvestigacion {
   estado         EstadoAprobable @default(PENDIENTE)
   resolucion     String?
   creado_en      DateTime        @default(now()) @db.Timestamptz(3)
+  series          String[]        @default([]) @db.VarChar(80)
+  resuelta_por_id String?         @db.Uuid
+  resuelta_en     DateTime?       @db.Timestamptz(3)
 
-  traslado    Traslado @relation(fields: [traslado_id], references: [id])
-  responsable Usuario  @relation(fields: [responsable_id], references: [id])
-  producto    Producto @relation(fields: [producto_id], references: [id])
+  traslado     Traslado @relation(fields: [traslado_id], references: [id])
+  responsable  Usuario  @relation("CuentaInvestigacionResponsable", fields: [responsable_id], references: [id])
+  resuelta_por Usuario? @relation("CuentaInvestigacionResolutor", fields: [resuelta_por_id], references: [id])
+  producto     Producto @relation(fields: [producto_id], references: [id])
+
+  @@index([estado, responsable_id], map: "cuenta_investigacion_estado_idx")
+  @@index([traslado_id], map: "cuenta_investigacion_traslado_idx")
 
   @@map("cuenta_investigacion")
   @@schema("public")
@@ -1737,42 +1794,64 @@ model CuentaInvestigacion {
 
 /// RF-11: conteo cíclico ciego con saldo teórico congelado al corte
 model ConteoCiclico {
-  id              String       @id @default(uuid(7)) @db.Uuid
-  numero          String       @unique @db.VarChar(30)
-  bodega_id       String       @db.Uuid
-  alcance         Json /// { pasillos?, categorias?, abc? }
-  es_urgente      Boolean      @default(false) /// CB-02
-  estado          EstadoConteo @default(PROGRAMADO)
-  creado_por_id   String       @db.Uuid
-  corte_en        DateTime?    @db.Timestamptz(3)
-  aprobado_por_id String?      @db.Uuid
-  aprobado_en     DateTime?    @db.Timestamptz(3)
-  creado_en       DateTime     @default(now()) @db.Timestamptz(3)
+  id               String       @id @default(uuid(7)) @db.Uuid
+  numero           String       @unique @db.VarChar(30)
+  bodega_id        String       @db.Uuid
+  alcance          Json /// { clases?, categoriaIds?, pasillos?, productoIds?, soloVencidos? }
+  es_urgente       Boolean      @default(false) /// CB-02
+  estado           EstadoConteo @default(EN_CONTEO)
+  creado_por_id    String       @db.Uuid
+  corte_en         DateTime     @db.Timestamptz(3)
+  terminado_por_id String?      @db.Uuid /// cerró la última ronda: propone los ajustes
+  aprobado_por_id  String?      @db.Uuid
+  aprobado_en      DateTime?    @db.Timestamptz(3)
+  justificacion    String? /// de la aprobación (≥ 10 caracteres)
+  observacion      String?      @db.VarChar(300) /// motivo de la anulación
+  creado_en        DateTime     @default(now()) @db.Timestamptz(3)
 
-  bodega       Bodega   @relation(fields: [bodega_id], references: [id])
-  creado_por   Usuario  @relation("ConteoCreador", fields: [creado_por_id], references: [id])
-  aprobado_por Usuario? @relation("ConteoAprobador", fields: [aprobado_por_id], references: [id])
+  bodega        Bodega   @relation(fields: [bodega_id], references: [id])
+  creado_por    Usuario  @relation("ConteoCreador", fields: [creado_por_id], references: [id])
+  terminado_por Usuario? @relation("ConteoTerminador", fields: [terminado_por_id], references: [id])
+  aprobado_por  Usuario? @relation("ConteoAprobador", fields: [aprobado_por_id], references: [id])
 
   // — relaciones inversas —
   ajuste_inventarios AjusteInventario[]
   conteo_lineas      ConteoLinea[]
 
+  @@index([estado, bodega_id], map: "conteo_ciclico_estado_idx")
+  @@index([bodega_id, corte_en], map: "conteo_ciclico_bodega_idx")
   @@map("conteo_ciclico")
   @@schema("public")
 }
 
 model ConteoLinea {
-  id                String   @id @default(uuid(7)) @db.Uuid
-  conteo_id         String   @db.Uuid
-  producto_id       String   @db.Uuid
-  ubicacion_id      String?  @db.Uuid
-  saldo_congelado   Decimal  @db.Decimal(18, 4) /// NUNCA expuesto al conteador
-  conteo_1          Decimal? @db.Decimal(18, 4)
-  conteo_1_por_id   String?  @db.Uuid
-  conteo_2          Decimal? @db.Decimal(18, 4)
-  conteo_2_por_id   String?  @db.Uuid
-  requiere_reconteo Boolean  @default(false)
-  diferencia_final  Decimal? @db.Decimal(18, 4)
+  id                String            @id @default(uuid(7)) @db.Uuid
+  conteo_id         String            @db.Uuid
+  producto_id       String            @db.Uuid
+  ubicacion_id      String?           @db.Uuid
+  saldo_congelado   Decimal           @db.Decimal(18, 4) /// NUNCA expuesto al conteador
+  clase             ClasificacionAbc? /// clase ABC al corte
+  tolerancia_pct    Decimal           @default(0) @db.Decimal(5, 2) /// de la categoría, al corte
+  agregada          Boolean           @default(false) /// encontrada durante el conteo, fuera del alcance
+  conteo_1          Decimal?          @db.Decimal(18, 4)
+  conteo_1_por_id   String?           @db.Uuid
+  conteo_1_en       DateTime?         @db.Timestamptz(3)
+  teorico_1         Decimal?          @db.Decimal(18, 4) /// saldo del sistema al registrar el conteo 1
+  series_1          String[]          @default([]) @db.VarChar(80)
+  series_teoricas_1 String[]          @default([]) @db.VarChar(80)
+  conteo_2          Decimal?          @db.Decimal(18, 4)
+  conteo_2_por_id   String?           @db.Uuid
+  conteo_2_en       DateTime?         @db.Timestamptz(3)
+  teorico_2         Decimal?          @db.Decimal(18, 4)
+  series_2          String[]          @default([]) @db.VarChar(80)
+  series_teoricas_2 String[]          @default([]) @db.VarChar(80)
+  requiere_reconteo Boolean           @default(false)
+  diferencia_final  Decimal?          @db.Decimal(18, 4)
+  series_faltantes  String[]          @default([]) @db.VarChar(80)
+  series_sobrantes  String[]          @default([]) @db.VarChar(80)
+  exacta            Boolean? /// dentro de la tolerancia en el conteo final (IRA)
+  motivo            MotivoAjuste? /// lo tipifica quien aprueba
+  costo_unitario    Decimal?          @db.Decimal(18, 6) /// costo con que se ajustó la diferencia
 
   conteo       ConteoCiclico @relation(fields: [conteo_id], references: [id])
   producto     Producto      @relation(fields: [producto_id], references: [id])
@@ -1781,6 +1860,8 @@ model ConteoLinea {
   conteo_2_por Usuario?      @relation("ConteoSegundo", fields: [conteo_2_por_id], references: [id])
 
   @@unique([conteo_id, producto_id, ubicacion_id])
+  @@unique([conteo_id, producto_id], map: "conteo_linea_producto_key")
+  @@index([producto_id], map: "conteo_linea_producto_idx")
   @@map("conteo_linea")
   @@schema("public")
 }
@@ -1808,6 +1889,7 @@ model AjusteInventario {
   // — relaciones inversas —
   ajuste_lineas AjusteLinea[]
 
+  @@index([conteo_id], map: "ajuste_inventario_conteo_idx")
   @@map("ajuste_inventario")
   @@schema("public")
 }
@@ -1816,8 +1898,9 @@ model AjusteLinea {
   id             String  @id @default(uuid(7)) @db.Uuid
   ajuste_id      String  @db.Uuid
   producto_id    String  @db.Uuid
-  cantidad_base  Decimal @db.Decimal(18, 4) /// con signo: + sobrante, − faltante
-  costo_unitario Decimal @db.Decimal(18, 6)
+  cantidad_base  Decimal  @db.Decimal(18, 4) /// con signo: + sobrante, − faltante
+  costo_unitario Decimal? @db.Decimal(18, 6) /// null = por asignar (lo fija quien aprueba)
+  series         String[] @default([]) @db.VarChar(80) /// números de serie que entran o salen
 
   ajuste   AjusteInventario @relation(fields: [ajuste_id], references: [id])
   producto Producto         @relation(fields: [producto_id], references: [id])
@@ -2734,6 +2817,7 @@ model FacturaProveedor {
 
   @@unique([proveedor_id, numero])
   @@index([fecha_vencimiento, estado])
+  @@index([recepcion_id], map: "factura_proveedor_recepcion_idx")
   @@map("factura_proveedor")
   @@schema("public")
 }

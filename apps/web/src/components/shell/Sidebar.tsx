@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@nohemi/ui';
-import { INICIO, MODULOS, UTILIDADES, type EnlaceUtilidad } from '@/config/navegation';
+import { INICIO, UTILIDADES, type EnlaceUtilidad } from '@/config/navegacion';
 import { QUERY_ESCRITORIO, useMediaQuery } from '@/hooks/UseMediaQuery';
+import { useModulosPermitidos } from '@/lib/sesion/modulos';
 
 interface SidebarProps {
   abierto: boolean;
@@ -33,6 +34,7 @@ function ItemNav({ href, titulo, icono: Icono, activo }: { href: string; titulo:
 
 export function Sidebar({ abierto, onCerrar, onUtilidad }: SidebarProps) {
   const ruta = usePathname();
+  const modulos = useModulosPermitidos();
   const esEscritorio = useMediaQuery(QUERY_ESCRITORIO, true);
   const oculto = !esEscritorio && !abierto;
 
@@ -55,7 +57,7 @@ export function Sidebar({ abierto, onCerrar, onUtilidad }: SidebarProps) {
           <ItemNav href={INICIO.href} titulo={INICIO.titulo} icono={INICIO.icono} activo={ruta === '/'} />
           <p className="mb-1 mt-4 px-2.5 text-[11px] font-medium uppercase tracking-wider text-nh-muted">Módulos</p>
           <ul className="space-y-0.5">
-            {MODULOS.map((m) => (
+            {modulos.map((m) => (
               <li key={m.slug}>
                 <ItemNav
                   href={`/${m.slug}`}

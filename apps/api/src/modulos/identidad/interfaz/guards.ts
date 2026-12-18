@@ -7,7 +7,7 @@ import { ExcepcionDominio } from '../../../comun/errores/excepcion-dominio';
 import { type AlmacenSesiones, SESIONES } from '../aplicacion/puertos';
 import { tienePermiso } from '../dominio/sesion';
 import { nombreCookieSesion } from './cookie-sesion';
-import { META_PERMISOS, META_PUBLICO } from './decoradores';
+import { META_CLAVE_TEMPORAL, META_PERMISOS, META_PUBLICO } from './decoradores';
 
 const METODOS_SEGUROS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -29,7 +29,10 @@ export class OrigenGuard implements CanActivate {
   }
 }
 
-/** 2º · Autenticación: resuelve la sesión desde la cookie y renueva su inactividad. */
+/**
+ * 2º · Autenticación: resuelve la sesión desde la cookie y renueva su inactividad.
+ * Con contraseña inicial pendiente de cambio solo se permiten las rutas @PermitirClaveTemporal.
+ */
 @Injectable()
 export class SesionGuard implements CanActivate {
   constructor(
@@ -44,6 +47,10 @@ export class SesionGuard implements CanActivate {
     const token = req.cookies[nombreCookieSesion(this.entorno)];
     const sesion = token ? await this.sesiones.obtenerYRenovar(token) : null;
     if (!token || !sesion) throw new ExcepcionDominio(domainError('NO_AUTENTICADO', 'Sesión inexistente o expirada'));
+    const permiteTemporal = this.reflector.getAllAndOverride<boolean>(META_CLAVE_TEMPORAL, [ctx.getHandler(), ctx.getClass()]);
+    if (sesion.debeCambiarClave && !permiteTemporal) {
+      throw new ExcepcionDominio(domainError('CAMBIO_CLAVE_REQUERIDO', 'Debe cambiar su contraseña inicial antes de continuar'));
+    }
     req.sesion = sesion;
     req.tokenSesion = token;
     return true;
