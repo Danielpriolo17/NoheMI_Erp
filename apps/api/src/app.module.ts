@@ -13,6 +13,7 @@ import { FiscalModule } from './modulos/fiscal/fiscal.module';
 import { IdentidadModule } from './modulos/identidad/identidad.module';
 import { SaludModule } from './modulos/salud/salud.module';
 import { TerminalesModule } from './modulos/terminales/terminales.module';
+import { VentasModule } from './modulos/ventas/ventas.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { TerminalesModule } from './modulos/terminales/terminales.module';
     CatalogoModule,
     InventarioModule,
     ComprasModule,
+    VentasModule,
     SaludModule,
   ],
   providers: [{ provide: APP_FILTER, useClass: FiltroErrores }],

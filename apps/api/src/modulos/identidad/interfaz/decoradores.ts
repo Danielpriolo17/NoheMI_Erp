@@ -4,6 +4,7 @@ import type { SesionUsuario } from '../dominio/sesion';
 
 export const META_PUBLICO = 'nh:publico';
 export const META_PERMISOS = 'nh:permisos';
+export const META_PERMISOS_ALGUNO = 'nh:permisos-alguno';
 export const META_ENMASCARAR = 'nh:enmascarar';
 
 /** Ruta accesible sin sesión (login, salud). */
@@ -11,7 +12,8 @@ export const Publico = () => SetMetadata(META_PUBLICO, true);
 
 /** Exige TODOS los permisos indicados (`recurso:accion`). */
 export const RequierePermiso = (...codigos: string[]) => SetMetadata(META_PERMISOS, codigos);
-
+/** Exige AL MENOS UNO de los permisos indicados: la misma consulta sirve a varios roles. */
+export const RequiereAlgunPermiso = (...codigos: string[]) => SetMetadata(META_PERMISOS_ALGUNO, codigos);
 /**
  * Enmascaramiento por capacidad (`*` de la matriz RBAC): si la sesión no tiene la
  * capacidad, los campos listados se eliminan de la respuesta.

@@ -13,6 +13,7 @@ const app = new Pool({ connectionString: process.env.DATABASE_URL, max: 6 });
 const admin = process.env.DATABASE_ADMIN_URL ? new Pool({ connectionString: process.env.DATABASE_ADMIN_URL, max: 2 }) : null;
 
 afterAll(async () => {
+  await fx.limpiar(app);
   await app.end();
   await admin?.end();
 });

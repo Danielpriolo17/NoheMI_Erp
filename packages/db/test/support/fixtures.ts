@@ -8,6 +8,21 @@ const sfx = (): string => randomUUID().slice(0, 8).toUpperCase();
 
 type Q = Pick<PoolClient, 'query'>;
 
+/** Lo que crean los fixtures: al terminar las pruebas se inactiva (nada se borra). */
+export const creados = { productos: [] as string[], categorias: [] as string[], sucursales: [] as string[], bodegas: [] as string[], terminales: [] as string[] };
+
+/** Inactiva lo creado para que no aparezca en el catálogo, las listas de precios ni las sedes. */
+export async function limpiar(db: Q): Promise<void> {
+  const inactivar = async (tabla: string, ids: string[]) => {
+    if (ids.length) await db.query(`UPDATE ${tabla} SET estado = 'INACTIVO' WHERE id = ANY($1::uuid[]) AND estado = 'ACTIVO'`, [ids]);
+  };
+  await inactivar('producto', creados.productos);
+  await inactivar('categoria', creados.categorias);
+  await inactivar('terminal', creados.terminales);
+  await inactivar('bodega', creados.bodegas);
+  await inactivar('sucursal', creados.sucursales);
+}
+
 async function one<T extends Record<string, unknown>>(db: Q, sql: string, params: unknown[]): Promise<T> {
   const res = await db.query<T>(sql, params);
   const row = res.rows[0];
@@ -49,6 +64,9 @@ export async function sede(db: Q): Promise<Sede> {
      VALUES (gen_random_uuid(), $1, 'Caja 1', 'POS', $2, $3, now()) RETURNING id`,
     [`T${sfx()}`, s.id, b.id],
   );
+  creados.sucursales.push(s.id);
+  creados.bodegas.push(b.id);
+  creados.terminales.push(t.id);
   return { sucursalId: s.id, bodegaId: b.id, terminalId: t.id };
 }
 
@@ -61,11 +79,8 @@ export async function producto(
     `INSERT INTO categoria (id, codigo, nombre, tope_merma_pct) VALUES (gen_random_uuid(), $1, 'Cat', $2) RETURNING id`,
     [`C${sfx()}`, opts.topeMermaPct ?? 0],
   );
-  const um = await one<{ id: string }>(
-    db,
-    `INSERT INTO unidad_medida (id, codigo, nombre, decimales) VALUES (gen_random_uuid(), $1, 'Metro', 2) RETURNING id`,
-    [`M${sfx()}`.slice(0, 10)],
-  );
+  // La unidad «M» (metro, 2 decimales) de la semilla: no se crean unidades de prueba
+  const um = await one<{ id: string }>(db, `SELECT id FROM unidad_medida WHERE codigo = 'M'`, []);
   let marcaId: string | null = null;
   if (opts.marca) {
     marcaId = (await one<{ id: string }>(db, `INSERT INTO marca (id, nombre) VALUES (gen_random_uuid(), $1) RETURNING id`, [
@@ -78,6 +93,8 @@ export async function producto(
      VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 1000, now()) RETURNING id`,
     [`SKU-${sfx()}`, opts.nombre ?? 'Producto de prueba', cat.id, um.id, marcaId],
   );
+  creados.categorias.push(cat.id);
+  creados.productos.push(p.id);
   return p.id;
 }
 
@@ -134,7 +151,8 @@ export async function cliente(db: Q, creadorId: string): Promise<string> {
   );
   const lp = await one<{ id: string }>(
     db,
-    `INSERT INTO lista_precio (id, codigo, nombre, segmento) VALUES (gen_random_uuid(), $1, 'Mostrador', 'MOSTRADOR') RETURNING id`,
+      // Inactiva desde el inicio: no aparece entre las listas de precios de la aplicación
+    `INSERT INTO lista_precio (id, codigo, nombre, segmento, estado) VALUES (gen_random_uuid(), $1, 'Mostrador', 'MOSTRADOR', 'INACTIVO') RETURNING id`,
     [`LP${sfx()}`],
   );
   const c = await one<{ id: string }>(

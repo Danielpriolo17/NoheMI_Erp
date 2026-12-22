@@ -13,6 +13,7 @@ export type CodigoError =
   | 'MERMA_EXCEDIDA'
   | 'PRECIO_BAJO_COSTO'
   | 'MARGEN_MINIMO'
+  | 'SIN_PRECIO'
   | 'KIT_INVALIDO'
   | 'SOD'
   | 'INMUTABLE'
