@@ -7,7 +7,7 @@ import { ExcepcionDominio } from '../../../comun/errores/excepcion-dominio';
 import { type AlmacenSesiones, SESIONES } from '../aplicacion/puertos';
 import { tienePermiso } from '../dominio/sesion';
 import { nombreCookieSesion } from './cookie-sesion';
-import { META_CLAVE_TEMPORAL, META_PERMISOS, META_PUBLICO } from './decoradores';
+import { META_CLAVE_TEMPORAL, META_PERMISOS, META_PERMISOS_ALGUNO, META_PUBLICO } from './decoradores';
 
 const METODOS_SEGUROS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -57,17 +57,21 @@ export class SesionGuard implements CanActivate {
   }
 }
 
-/** 3º · Autorización RBAC: exige los permisos declarados con @RequierePermiso. */
+/** 3º · Autorización RBAC: exige los permisos de @RequierePermiso y al menos uno de @RequiereAlgunPermiso. */
 @Injectable()
 export class PermisosGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(ctx: ExecutionContext): boolean {
     const requeridos = this.reflector.getAllAndOverride<string[] | undefined>(META_PERMISOS, [ctx.getHandler(), ctx.getClass()]);
-    if (!requeridos?.length) return true;
+    const alguno = this.reflector.getAllAndOverride<string[] | undefined>(META_PERMISOS_ALGUNO, [ctx.getHandler(), ctx.getClass()]);
+    if (!requeridos?.length && !alguno?.length) return true;
     const sesion = ctx.switchToHttp().getRequest<FastifyRequest>().sesion;
-    const faltante = requeridos.find((p) => !sesion || !tienePermiso(sesion, p));
+    const faltante = requeridos?.find((p) => !sesion || !tienePermiso(sesion, p));
     if (faltante) throw new ExcepcionDominio(domainError('PROHIBIDO', 'No tiene permiso para esta acción', { permiso: faltante }));
+    if (alguno?.length && !alguno.some((p) => sesion && tienePermiso(sesion, p))) {
+      throw new ExcepcionDominio(domainError('PROHIBIDO', 'No tiene permiso para esta acción', { permiso: alguno.join(' | ') }));
+    }
     return true;
   }
 }

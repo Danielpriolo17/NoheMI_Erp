@@ -764,6 +764,8 @@ model Usuario {
   conteo_aprobador       ConteoCiclico[]        @relation("ConteoAprobador")
   conteo_creador         ConteoCiclico[]        @relation("ConteoCreador")
   conteos_terminados     ConteoCiclico[]        @relation("ConteoTerminador")
+  precios_actualizados   ListaPrecioItem[]      @relation("PrecioActualizador")
+  precio_historials      PrecioHistorial[]      @relation("PrecioHistorialUsuario")
   conteo_primero         ConteoLinea[]          @relation("ConteoPrimero")
   conteo_segundo         ConteoLinea[]          @relation("ConteoSegundo")
   cotizacions            Cotizacion[]
@@ -1230,6 +1232,7 @@ model ProductoUnidad {
   factura_lineas      FacturaLinea[]
   lista_precio_items  ListaPrecioItem[]
   orden_compra_lineas OrdenCompraLinea[]
+  precio_historials   PrecioHistorial[]
   preventa_lineas     PreventaLinea[]
 
   @@unique([producto_id, unidad_id])
@@ -1914,16 +1917,21 @@ model AjusteLinea {
 // =============================================================================
 
 model ListaPrecio {
-  id       String          @id @default(uuid(7)) @db.Uuid
-  codigo   String          @unique @db.VarChar(20)
-  nombre   String          @db.VarChar(80)
-  segmento SegmentoCliente
-  estado   EstadoRegistro  @default(ACTIVO)
+  id                String          @id @default(uuid(7)) @db.Uuid
+  codigo            String          @unique @db.VarChar(20)
+  nombre            String          @db.VarChar(80)
+  segmento          SegmentoCliente
+  es_predeterminada Boolean         @default(false) /// RF-12: público general y respaldo de las demás listas
+  descripcion       String?         @db.VarChar(200)
+  estado            EstadoRegistro  @default(ACTIVO)
+  creado_en         DateTime        @default(now()) @db.Timestamptz(3)
+  actualizado_en    DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
 
   // — relaciones inversas —
   clientes           Cliente[]
   escala_descuentos  EscalaDescuento[]
   lista_precio_items ListaPrecioItem[]
+  precio_historials  PrecioHistorial[]
 
   @@map("lista_precio")
   @@schema("public")
@@ -1935,22 +1943,46 @@ model ListaPrecioItem {
   precio             Decimal  @db.Decimal(18, 6) /// sin impuestos, por UM de venta
   vigente_desde      DateTime @default(now()) @db.Timestamptz(3)
   actualizado_en     DateTime @updatedAt @db.Timestamptz(3)
+  actualizado_por_id String?  @db.Uuid
 
   lista_precio    ListaPrecio    @relation(fields: [lista_precio_id], references: [id])
   producto_unidad ProductoUnidad @relation(fields: [producto_unidad_id], references: [id])
+  actualizado_por Usuario?       @relation("PrecioActualizador", fields: [actualizado_por_id], references: [id])
 
   @@id([lista_precio_id, producto_unidad_id])
+  @@index([producto_unidad_id], map: "lista_precio_item_producto_unidad_idx")
   @@map("lista_precio_item")
   @@schema("public")
 }
 
+/// RF-12: cada cambio de precio, inmutable (solo inserción)
+model PrecioHistorial {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  lista_precio_id    String   @db.Uuid
+  producto_unidad_id String   @db.Uuid
+  precio_anterior    Decimal? @db.Decimal(18, 6)
+  precio_nuevo       Decimal? @db.Decimal(18, 6) /// null = precio retirado de la lista
+  origen             String   @db.VarChar(40) /// MANUAL, AJUSTE_PORCENTAJE, COPIA_LISTA, POR_MARGEN
+  usuario_id         String   @db.Uuid
+  en                 DateTime @default(now()) @db.Timestamptz(3)
+
+  lista_precio    ListaPrecio    @relation(fields: [lista_precio_id], references: [id])
+  producto_unidad ProductoUnidad @relation(fields: [producto_unidad_id], references: [id])
+  usuario         Usuario        @relation("PrecioHistorialUsuario", fields: [usuario_id], references: [id])
+
+  @@index([lista_precio_id, producto_unidad_id, en(sort: Desc)], map: "precio_historial_item_idx")
+  @@map("precio_historial")
+  @@schema("public")
+}
+
 model EscalaDescuento {
-  id                   String  @id @default(uuid(7)) @db.Uuid
-  lista_precio_id      String  @db.Uuid
-  producto_id          String? @db.Uuid
-  categoria_id         String? @db.Uuid
-  cantidad_minima_base Decimal @db.Decimal(18, 4)
-  descuento_pct        Decimal @db.Decimal(5, 2)
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  lista_precio_id      String   @db.Uuid
+  producto_id          String?  @db.Uuid /// sin producto ni categoría: aplica a toda la lista
+  categoria_id         String?  @db.Uuid /// incluye sus subcategorías
+  cantidad_minima_base Decimal  @db.Decimal(18, 4)
+  descuento_pct        Decimal  @db.Decimal(5, 2)
+  creado_en            DateTime @default(now()) @db.Timestamptz(3)
 
   lista_precio ListaPrecio @relation(fields: [lista_precio_id], references: [id])
   producto     Producto?   @relation(fields: [producto_id], references: [id])
