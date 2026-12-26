@@ -12,5 +12,7 @@ module.exports = {
   setupFiles: ['dotenv/config', 'reflect-metadata'],
   testMatch: ['<rootDir>/src/**/*.spec.ts', '<rootDir>/test/**/*.spec.ts'],
   collectCoverageFrom: ['src/**/*.ts', '!src/**/*.spec.ts', '!src/main.ts', '!src/**/*.module.ts'],
+  // Inactiva los usuarios creados por las e2e para que no aparezcan en la aplicación
+  globalTeardown: '<rootDir>/test/support/teardown.js',
   testTimeout: 30000,
 };

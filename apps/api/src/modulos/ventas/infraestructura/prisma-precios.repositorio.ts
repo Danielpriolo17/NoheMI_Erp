@@ -377,4 +377,12 @@ export class PrismaPreciosRepositorio implements PreciosRepositorio {
   async descuentoLibre(): Promise<unknown> {
     return (await this.prisma.cliente.parametroSistema.findUnique({ where: { clave: 'ventas.descuento_libre_pct' } }))?.valor ?? null;
   }
+  async listaDeCliente(clienteId: string): Promise<{ listaPrecioId: string; razonSocial: string; activo: boolean } | null> {
+    const c = await this.prisma.cliente.cliente.findUnique({ where: { id: clienteId }, include: { tercero: { select: { razon_social: true } } } });
+    return c ? { listaPrecioId: c.lista_precio_id, razonSocial: c.tercero.razon_social, activo: c.estado === 'ACTIVO' } : null;
+  }
+
+  clientesConLista(listaId: string): Promise<number> {
+    return this.prisma.cliente.cliente.count({ where: { lista_precio_id: listaId, estado: 'ACTIVO' } });
+  }
 }

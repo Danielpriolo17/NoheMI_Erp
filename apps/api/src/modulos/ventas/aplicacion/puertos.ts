@@ -1,5 +1,7 @@
 import type {
-  EdicionListaPrecioValidada, FiltroPreciosLista, HistorialPrecio, ListaPrecioResumen, NuevaEscalaValidada, NuevaListaPrecioValidada,
+    CondicionesClienteValidadas, CuentaAbierta, EdicionAutorizadoValidado, EdicionClienteValidada, EdicionListaPrecioValidada, EdicionObraValidada,
+  FiltroClientesValidado, FiltroPreciosLista, HistorialPrecio, ListaPrecioResumen, NuevaEscalaValidada, NuevaListaPrecioValidada, NuevaObraValidada,
+  NuevoAutorizadoValidado, ObraCliente, OpcionesClientes, PersonaAutorizada, RegimenTributario, SegmentoCliente, TipoIdentificacion,
 } from '@nohemi/contracts';
 import type { DomainError, Result } from '@nohemi/domain-core';
 import type { Escala, FilaMasiva } from '../dominio/precios';
@@ -77,6 +79,111 @@ export interface PreciosRepositorio {
   datosLiquidacion(listaId: string, predeterminadaId: string, productoUnidadIds: readonly string[]): Promise<Map<string, DatosLiquidacion>>;
   /** Valor crudo del parámetro ventas.descuento_libre_pct. */
   descuentoLibre(): Promise<unknown>;
+  /** Lista asignada al cliente, para aplicarla al identificarlo. */
+  listaDeCliente(clienteId: string): Promise<{ listaPrecioId: string; razonSocial: string; activo: boolean } | null>;
+  /** Clientes activos que tienen asignada la lista. */
+  clientesConLista(listaId: string): Promise<number>;
 }
 
 export const PRECIOS = Symbol('PRECIOS');
+
+// — Clientes (RF-12) —
+
+export interface DatosTerceroCliente {
+  readonly tipoIdentificacion: TipoIdentificacion;
+  readonly numeroIdentificacion: string;
+  readonly dv: string | null;
+  readonly razonSocial: string;
+  readonly email: string | null;
+  readonly telefono: string | null;
+  readonly direccion: string | null;
+  readonly ciudad: string | null;
+  readonly regimen: RegimenTributario | null;
+  readonly responsabilidadesFiscales: readonly string[];
+}
+
+/** Lo necesario para decidir permisos, crédito y transiciones sobre un cliente. */
+export interface ClienteRef {
+  readonly id: string;
+  readonly razonSocial: string;
+  readonly identificacion: string;
+  readonly vendedorId: string | null;
+  readonly creadoPorId: string;
+  readonly activo: boolean;
+  readonly segmento: SegmentoCliente;
+  readonly listaPrecioId: string;
+  readonly cupo: string;
+  readonly plazoDias: number;
+  readonly diasGracia: number;
+  readonly bloqueoMotivo: string | null;
+}
+
+/** Cartera pendiente del cliente a una fecha (facturas a crédito con saldo). */
+export interface CarteraCliente {
+  readonly utilizado: string;
+  readonly vencido: { readonly facturas: number; readonly saldo: string; readonly diasMoraMax: number };
+}
+
+export interface FilaClienteBruta {
+  readonly id: string;
+  readonly tipoIdentificacion: TipoIdentificacion;
+  readonly numeroIdentificacion: string;
+  readonly dv: string | null;
+  readonly razonSocial: string;
+  readonly ciudad: string | null;
+  readonly telefono: string | null;
+  readonly email: string | null;
+  readonly segmento: SegmentoCliente;
+  readonly lista: { readonly id: string; readonly nombre: string };
+  readonly cupo: string;
+  readonly plazoDias: number;
+  readonly diasGracia: number;
+  readonly bloqueoMotivo: string | null;
+  readonly activo: boolean;
+  readonly cartera: CarteraCliente;
+}
+
+export interface DetalleClienteBruto extends FilaClienteBruta {
+  readonly direccion: string | null;
+  readonly regimen: RegimenTributario | null;
+  readonly responsabilidadesFiscales: readonly string[];
+  readonly vendedor: { readonly id: string; readonly nombre: string } | null;
+  readonly creadoPorId: string;
+  readonly creadoPor: string;
+  readonly creadoEn: string;
+  readonly esProveedor: boolean;
+  readonly bloqueo: { readonly motivo: string; readonly en: string; readonly por: string } | null;
+  readonly obras: readonly ObraCliente[];
+  readonly autorizados: readonly PersonaAutorizada[];
+}
+
+export interface ClientesRepositorio {
+  terceroPorIdentificacion(tipo: TipoIdentificacion, numero: string): Promise<{ id: string; razonSocial: string; clienteId: string | null } | null>;
+  crear(d: { terceroId: string | null; tercero: DatosTerceroCliente; condiciones: CondicionesClienteValidadas; creadoPorId: string }): Promise<{ id: string }>;
+  referencia(id: string): Promise<ClienteRef | null>;
+  /** Devuelve los datos anteriores para la bitácora; null si no existe. */
+  actualizarContacto(id: string, d: EdicionClienteValidada): Promise<Record<string, unknown> | null>;
+  actualizarCondiciones(id: string, c: CondicionesClienteValidadas): Promise<void>;
+  bloquear(id: string, motivo: string, usuarioId: string): Promise<void>;
+  desbloquear(id: string): Promise<void>;
+  /** `hoy` (AAAA-MM-DD, zona del negocio) fija los días de mora. */
+  listar(f: FiltroClientesValidado, hoy: string, limite: number): Promise<FilaClienteBruta[]>;
+  detalle(id: string, hoy: string): Promise<DetalleClienteBruto | null>;
+  cartera(id: string, hoy: string): Promise<CarteraCliente>;
+  cuentasAbiertas(id: string, hoy: string): Promise<CuentaAbierta[]>;
+  /** Unidades pendientes por entregar en custodia (RF-15). */
+  pendienteCustodia(id: string): Promise<string>;
+  opciones(): Promise<Omit<OpcionesClientes, 'fijaCondiciones'>>;
+  listaActiva(id: string): Promise<boolean>;
+  esVendedorActivo(usuarioId: string): Promise<boolean>;
+  existeZona(id: string): Promise<boolean>;
+  crearObra(clienteId: string, d: NuevaObraValidada): Promise<Result<{ id: string }, DomainError>>;
+  /** Devuelve la obra anterior; null si no es de este cliente. */
+  editarObra(clienteId: string, obraId: string, d: EdicionObraValidada): Promise<Result<ObraCliente | null, DomainError>>;
+  /** Si la persona estuvo autorizada antes (inactiva), se reactiva con los datos nuevos. */
+  crearAutorizado(clienteId: string, d: NuevoAutorizadoValidado): Promise<Result<{ id: string; reactivado: boolean }, DomainError>>;
+  editarAutorizado(clienteId: string, id: string, d: EdicionAutorizadoValidado): Promise<Result<PersonaAutorizada | null, DomainError>>;
+}
+
+export const CLIENTES = Symbol('CLIENTES');
+
