@@ -157,8 +157,10 @@ export async function cliente(db: Q, creadorId: string): Promise<string> {
   );
   const c = await one<{ id: string }>(
     db,
-    `INSERT INTO cliente (id, tercero_id, lista_precio_id, actualizado_en) VALUES (gen_random_uuid(), $1, $2, now()) RETURNING id`,
-    [t.id, lp.id],
+    // Inactivo: el cliente de prueba no aparece en el directorio de clientes de la aplicación
+    `INSERT INTO cliente (id, tercero_id, lista_precio_id, creado_por_id, estado, actualizado_en)
+     VALUES (gen_random_uuid(), $1, $2, $3, 'INACTIVO', now()) RETURNING id`,
+    [t.id, lp.id, creadorId],
   );
   return c.id;
 }

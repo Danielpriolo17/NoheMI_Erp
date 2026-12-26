@@ -4,10 +4,13 @@ import { ConsultaPrecios } from '@/components/ventas/ConsultaPrecios';
 
 export const metadata: Metadata = { title: 'Consulta de precios' };
 
-export default function PaginaConsultaPrecios() {
+type Props = { searchParams: Promise<{ cliente?: string }> };
+
+export default async function PaginaConsultaPrecios({ searchParams }: Props) {
+  const { cliente } = await searchParams;
   return (
     <ProtegerModulo slug="ventas">
-      <ConsultaPrecios />
+      <ConsultaPrecios clienteInicial={cliente} />
     </ProtegerModulo>
   );
 }

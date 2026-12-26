@@ -16,7 +16,12 @@ export class LiquidarPrecios {
   async ejecutar(d: SolicitudLiquidacionValidada): AsyncResult<Liquidacion, DomainError> {
     const predeterminada = await this.repo.predeterminada();
     if (!predeterminada) return err(domainError('VALIDACION', 'No hay lista de precios predeterminada'));
-    const lista = d.listaPrecioId ? await this.repo.lista(d.listaPrecioId) : predeterminada;
+    // Al identificar al cliente se aplica su lista, salvo que se pida otra explícitamente
+    const cliente = d.clienteId ? await this.repo.listaDeCliente(d.clienteId) : null;
+    if (d.clienteId && !cliente) return err(domainError('NO_ENCONTRADO', 'El cliente no existe'));
+    if (cliente && !cliente.activo) return err(domainError('VALIDACION', 'El cliente está inactivo', { campo: 'clienteId' }));
+    const listaId = d.listaPrecioId ?? cliente?.listaPrecioId ?? null;
+    const lista = listaId ? await this.repo.lista(listaId) : predeterminada;
     if (!lista?.activa) return err(domainError('VALIDACION', 'La lista de precios no existe o está inactiva', { campo: 'listaPrecioId' }));
 
     const [datos, escalas, libre] = await Promise.all([
@@ -81,6 +86,7 @@ export class LiquidarPrecios {
     const suma = (k: 'subtotal' | 'iva' | 'total') => lineas.reduce((t, l) => t.plus(dec(l[k])), dec(0)).toFixed(2);
     return ok({
       lista: { id: lista.id, codigo: lista.codigo, nombre: lista.nombre },
+      cliente: cliente && d.clienteId ? { id: d.clienteId, razonSocial: cliente.razonSocial } : null,
       descuentoLibrePct: libre,
       lineas,
       subtotal: suma('subtotal'),

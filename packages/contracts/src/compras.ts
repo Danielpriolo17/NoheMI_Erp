@@ -71,6 +71,9 @@ const Contacto = z.object({
     .transform((v) => [...new Set(v)]),
 });
 
+/** Razón social, contacto e información tributaria: comunes a proveedores y clientes. */
+export const ContactoTercero = Contacto;
+
 /** Condiciones comerciales pactadas: alimentan la OC (descuento) y Cuentas por Pagar (plazo, pronto pago). */
 const Condiciones = z.object({
   plazoDias: Dias.default(0),

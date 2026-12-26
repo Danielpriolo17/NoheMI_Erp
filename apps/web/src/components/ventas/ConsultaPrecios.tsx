@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Calculator, KeyRound, Scissors, Trash2 } from 'lucide-react';
-import { Liquidacion, OpcionesListas, ProductoDetalle, SolicitudLiquidacion } from '@nohemi/contracts';
+import { AlertTriangle, Calculator, CheckCircle2, Info, KeyRound, Scissors, Trash2 } from 'lucide-react';
+import { ClienteDetalle, type ClienteResumen, Liquidacion, OpcionesListas, ProductoDetalle, SolicitudLiquidacion, ValidacionCredito } from '@nohemi/contracts';
 import { Alerta, Badge, Card, IconButton, KpiRow, Selector, cn } from '@nohemi/ui';
 import { SelectorProducto } from '@/components/catalogo/SelectorProducto';
 import { Migas } from '@/components/comun/Migas';
+import { SelectorCliente } from '@/components/ventas/clientes/SelectorCliente';
 import { useDiferido } from '@/hooks/useDiferido';
 import { useRecurso } from '@/hooks/useRecurso';
 import { api } from '@/lib/api';
@@ -33,9 +34,11 @@ interface Linea {
  * volumen, descuento manual con su tope por margen y cuándo se necesita PIN de supervisor.
  * No muestra costos ni márgenes.
  */
-export function ConsultaPrecios() {
+export function ConsultaPrecios({ clienteInicial }: { clienteInicial?: string }) {
   const opciones = useRecurso('/ventas/listas/opciones', OpcionesListas);
   const [listaId, setListaId] = useState('');
+  const [cliente, setCliente] = useState<ClienteResumen | null>(null);
+  const [credito, setCredito] = useState<ValidacionCredito | null>(null);
   const [lineas, setLineas] = useState<Linea[]>([]);
   const [resultado, setResultado] = useState<Liquidacion | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,13 +47,23 @@ export function ConsultaPrecios() {
     if (!listaId && opciones.datos?.length) setListaId(opciones.datos.find((o) => o.predeterminada)?.id ?? opciones.datos[0]?.id ?? '');
   }, [listaId, opciones.datos]);
 
+ // Desde la ficha del cliente (?cliente=): se identifica al abrir
+  useEffect(() => {
+    if (!clienteInicial) return;
+    api(`/ventas/clientes/${clienteInicial}`, { esquema: ClienteDetalle })
+      .then((c) => setCliente(c))
+      .catch((e) => setError(erroresDeApi(e).general ?? 'No fue posible cargar el cliente'));
+  }, [clienteInicial]);
+
   const solicitud = useMemo(
     () =>
       SolicitudLiquidacion.safeParse({
-        listaPrecioId: listaId || null,
+        // Con cliente identificado se aplica su lista automáticamente
+        listaPrecioId: cliente ? null : listaId || null,
+        clienteId: cliente?.id ?? null,
         lineas: lineas.map((l) => ({ productoUnidadId: l.productoUnidadId, cantidad: normalizarNumero(l.cantidad), descuentoManualPct: l.descuento.replace(',', '.') || '0' })),
       }),
-    [listaId, lineas],
+    [listaId, lineas, cliente],
   );
   const diferida = useDiferido(solicitud.success ? JSON.stringify(solicitud.data) : '');
 
@@ -67,6 +80,23 @@ export function ConsultaPrecios() {
       vigente = false;
     };
   }, [diferida, lineas.length]);
+
+    // RF-12: el pedido a crédito no puede superar el cupo disponible ni salir con cartera morosa
+  const totalCredito = cliente && resultado && !resultado.bloqueada && resultado.cliente?.id === cliente.id ? resultado.total : null;
+  useEffect(() => {
+    if (!cliente) {
+      setCredito(null);
+      return;
+    }
+    let vigente = true;
+    const monto = totalCredito && Number(totalCredito) > 0 ? `?monto=${totalCredito}` : '';
+    api(`/ventas/clientes/${cliente.id}/credito${monto}`, { esquema: ValidacionCredito })
+      .then((r) => vigente && setCredito(r))
+      .catch(() => vigente && setCredito(null));
+    return () => {
+      vigente = false;
+    };
+  }, [cliente, totalCredito]);
 
   const agregar = async (productoId: string) => {
     try {
@@ -105,15 +135,43 @@ export function ConsultaPrecios() {
         </p>
       </header>
 
-      <div className="grid gap-3 md:grid-cols-[280px_1fr] md:items-end">
+      <div className="grid gap-3 md:grid-cols-[1fr_280px] md:items-end">
+        <SelectorCliente etiqueta="Cliente (opcional)" valor={cliente} onCambio={setCliente} />
         <Selector
-          etiqueta="Lista de precios"
-          value={listaId}
+          etiqueta={cliente ? 'Lista del cliente' : 'Lista de precios'}
+          value={cliente ? cliente.lista.id : listaId}
+          disabled={cliente !== null}
           onChange={(e) => setListaId(e.target.value)}
-          opciones={(opciones.datos ?? []).map((o) => ({ valor: o.id, etiqueta: `${o.nombre}${o.predeterminada ? ' (predeterminada)' : ''}` }))}
+          opciones={
+            cliente && !opciones.datos?.some((o) => o.id === cliente.lista.id)
+              ? [{ valor: cliente.lista.id, etiqueta: cliente.lista.nombre }]
+              : (opciones.datos ?? []).map((o) => ({ valor: o.id, etiqueta: `${o.nombre}${o.predeterminada ? ' (predeterminada)' : ''}` }))
+          }
         />
-        <SelectorProducto etiqueta="Agregar producto" placeholder="Escanee o busque por SKU o nombre…" onElegir={(p) => void agregar(p.id)} />
       </div>
+      <SelectorProducto etiqueta="Agregar producto" placeholder="Escanee o busque por SKU o nombre…" onElegir={(p) => void agregar(p.id)} />
+
+      {credito && credito.credito.estado === 'CONTADO' && (
+        <Alerta tono="info" icono={<Info size={15} />}>
+          {cliente?.razonSocial} es cliente de contado: no tiene cupo de crédito.
+        </Alerta>
+      )}
+      {credito && credito.credito.estado !== 'CONTADO' && !credito.aprobado && credito.motivo && (
+        <Alerta tono="peligro" icono={<AlertTriangle size={15} />}>
+          No puede llevarlo a crédito. {credito.motivo}
+        </Alerta>
+      )}
+      {credito?.aprobado && (
+        <Alerta tono="exito" icono={<CheckCircle2 size={15} />}>
+          {credito.monto ? 'Puede llevarlo a crédito' : 'Puede comprar a crédito'}: disponible {formatoPesos(credito.credito.disponible)} de {formatoPesos(credito.credito.cupo)} (plazo{' '}
+          {credito.credito.plazoDias} días).
+        </Alerta>
+      )}
+      {credito?.credito.alerta && (
+        <Alerta tono="alerta" icono={<Info size={15} />}>
+          {credito.credito.alerta}
+        </Alerta>
+      )}
 
       {error && <Alerta tono="peligro" icono={<AlertTriangle size={15} />}>{error}</Alerta>}
       {resultado?.bloqueada && (
@@ -236,7 +294,8 @@ export function ConsultaPrecios() {
       )}
       {resultado && (
         <p className="text-[12px] text-nh-muted">
-          Lista {resultado.lista.nombre} · descuento manual libre hasta {formatoPorcentaje(resultado.descuentoLibrePct)} <Badge tono="neutro">sin costos</Badge>
+          Lista {resultado.lista.nombre}
+          {resultado.cliente ? ` de ${resultado.cliente.razonSocial}` : ''} · descuento manual libre hasta {formatoPorcentaje(resultado.descuentoLibrePct)} <Badge tono="neutro">sin costos</Badge>
         </p>
       )}
     </div>

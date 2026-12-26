@@ -760,7 +760,9 @@ model Usuario {
   aprobacion_solicitante AprobacionSupervisor[] @relation("AprobacionSolicitante")
   arqueo_cajas           ArqueoCaja[]
   caja_menors            CajaMenor[]
-  clientes               Cliente[]
+  clientes               Cliente[]              @relation("ClienteVendedor")
+  clientes_creados       Cliente[]              @relation("ClienteCreador")
+  clientes_bloqueados    Cliente[]              @relation("ClienteBloqueador")
   conteo_aprobador       ConteoCiclico[]        @relation("ConteoAprobador")
   conteo_creador         ConteoCiclico[]        @relation("ConteoCreador")
   conteos_terminados     ConteoCiclico[]        @relation("ConteoTerminador")
@@ -1993,22 +1995,28 @@ model EscalaDescuento {
 }
 
 model Cliente {
-  id              String          @id @default(uuid(7)) @db.Uuid
-  tercero_id      String          @unique @db.Uuid
-  segmento        SegmentoCliente @default(MOSTRADOR)
-  lista_precio_id String          @db.Uuid
-  cupo_credito    Decimal         @default(0) @db.Decimal(18, 2)
-  plazo_dias      Int             @default(0)
-  dias_gracia     Int             @default(0)
-  bloqueado_mora  Boolean         @default(false)
-  vendedor_id     String?         @db.Uuid
-  estado          EstadoRegistro  @default(ACTIVO)
-  creado_en       DateTime        @default(now()) @db.Timestamptz(3)
-  actualizado_en  DateTime        @updatedAt @db.Timestamptz(3)
+  id               String          @id @default(uuid(7)) @db.Uuid
+  tercero_id       String          @unique @db.Uuid
+  segmento         SegmentoCliente @default(MOSTRADOR)
+  lista_precio_id  String          @db.Uuid
+  cupo_credito     Decimal         @default(0) @db.Decimal(18, 2) /// 0 = cliente de contado
+  plazo_dias       Int             @default(0)
+  dias_gracia      Int             @default(0) /// mora tolerada antes del bloqueo automático
+  bloqueado_mora   Boolean         @default(false) /// bloqueo de crédito decidido por cartera
+  bloqueo_motivo   String?         @db.VarChar(250)
+  bloqueado_en     DateTime?       @db.Timestamptz(3)
+  bloqueado_por_id String?         @db.Uuid
+  vendedor_id      String?         @db.Uuid
+  estado           EstadoRegistro  @default(ACTIVO)
+  creado_por_id    String          @db.Uuid
+  creado_en        DateTime        @default(now()) @db.Timestamptz(3)
+  actualizado_en   DateTime        @updatedAt @db.Timestamptz(3)
 
-  tercero      Tercero     @relation(fields: [tercero_id], references: [id])
-  lista_precio ListaPrecio @relation(fields: [lista_precio_id], references: [id])
-  vendedor     Usuario?    @relation(fields: [vendedor_id], references: [id])
+  tercero       Tercero     @relation(fields: [tercero_id], references: [id])
+  lista_precio  ListaPrecio @relation(fields: [lista_precio_id], references: [id])
+  vendedor      Usuario?    @relation("ClienteVendedor", fields: [vendedor_id], references: [id])
+  creado_por    Usuario     @relation("ClienteCreador", fields: [creado_por_id], references: [id])
+  bloqueado_por Usuario?    @relation("ClienteBloqueador", fields: [bloqueado_por_id], references: [id])
 
   // — relaciones inversas —
   cliente_direccions  ClienteDireccion[]
@@ -2022,6 +2030,8 @@ model Cliente {
   recibo_cajas        ReciboCaja[]
   saldo_favors        SaldoFavor[]
 
+  @@index([vendedor_id], map: "cliente_vendedor_id_idx")
+  @@index([lista_precio_id], map: "cliente_lista_precio_id_idx")
   @@map("cliente")
   @@schema("public")
 }
@@ -2044,14 +2054,19 @@ model Zona {
 }
 
 model ClienteDireccion {
-  id          String         @id @default(uuid(7)) @db.Uuid
-  cliente_id  String         @db.Uuid
-  nombre_obra String         @db.VarChar(120)
-  direccion   String         @db.VarChar(250)
-  zona_id     String?        @db.Uuid
-  latitud     Decimal?       @db.Decimal(9, 6)
-  longitud    Decimal?       @db.Decimal(9, 6)
-  estado      EstadoRegistro @default(ACTIVO)
+  id           String         @id @default(uuid(7)) @db.Uuid
+  cliente_id   String         @db.Uuid
+  nombre_obra  String         @db.VarChar(120)
+  direccion    String         @db.VarChar(250)
+  ciudad       String?        @db.VarChar(80)
+  zona_id      String?        @db.Uuid
+  contacto     String?        @db.VarChar(120) /// quien recibe en la obra
+  telefono     String?        @db.VarChar(40)
+  indicaciones String?        @db.VarChar(250) /// referencias para el conductor
+  latitud      Decimal?       @db.Decimal(9, 6)
+  longitud     Decimal?       @db.Decimal(9, 6)
+  estado       EstadoRegistro @default(ACTIVO)
+  creado_en    DateTime       @default(now()) @db.Timestamptz(3)
 
   cliente Cliente @relation(fields: [cliente_id], references: [id])
   zona    Zona?   @relation(fields: [zona_id], references: [id])
@@ -2061,6 +2076,7 @@ model ClienteDireccion {
   facturas      Factura[]
   orden_salidas OrdenSalida[]
 
+  @@index([cliente_id], map: "cliente_direccion_cliente_id_idx")
   @@map("cliente_direccion")
   @@schema("public")
 }
@@ -2070,8 +2086,10 @@ model PersonaAutorizada {
   cliente_id            String         @db.Uuid
   nombre                String         @db.VarChar(150)
   numero_identificacion String         @db.VarChar(20)
+  cargo                 String?        @db.VarChar(80) /// maestro de obra, residente, conductor…
   telefono              String?        @db.VarChar(40)
   estado                EstadoRegistro @default(ACTIVO)
+  creado_en             DateTime       @default(now()) @db.Timestamptz(3)
 
   cliente Cliente @relation(fields: [cliente_id], references: [id])
 

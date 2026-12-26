@@ -50,6 +50,12 @@ export class AdministrarPrecios {
     if (l.predeterminada && d.estado === 'INACTIVO') {
       return err(domainError('VALIDACION', 'La lista predeterminada no se inactiva: elija primero otra como predeterminada', { campo: 'estado' }));
     }
+    if (l.activa && d.estado === 'INACTIVO') {
+      const clientes = await this.repo.clientesConLista(id);
+      if (clientes > 0) {
+        return err(domainError('VALIDACION', `La lista está asignada a ${clientes} cliente${clientes === 1 ? '' : 's'} activo${clientes === 1 ? '' : 's'}: asígneles otra antes de inactivarla`, { campo: 'estado' }));
+      }
+    }
     const r = await this.repo.editarLista(id, d);
     if (r.ok) await this.auditar(s, ip, 'EDITAR_LISTA_PRECIOS', id, { nombre: l.nombre, activa: l.activa }, { nombre: d.nombre, segmento: d.segmento, estado: d.estado });
     return r;

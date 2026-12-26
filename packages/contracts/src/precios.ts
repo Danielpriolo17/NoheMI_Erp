@@ -263,8 +263,10 @@ export const MAX_LINEAS_LIQUIDACION = 200;
 
 /** POST /ventas/precios/liquidar */
 export const SolicitudLiquidacion = z.object({
-  /** Sin lista: la predeterminada (mostrador). */
+  /** Sin lista: la del cliente o, sin cliente, la predeterminada (mostrador). */
   listaPrecioId: z.uuid().nullable().default(null),
+  /** Al identificar al cliente se aplica automáticamente su lista de precios. */
+  clienteId: z.uuid().nullable().default(null),
   lineas: z
     .array(
       z.object({
@@ -321,6 +323,7 @@ export type LineaLiquidada = z.infer<typeof LineaLiquidada>;
 
 export const Liquidacion = z.object({
   lista: z.object({ id: z.uuid(), codigo: z.string(), nombre: z.string() }),
+  cliente: z.object({ id: z.uuid(), razonSocial: z.string() }).nullable(),
   descuentoLibrePct: z.string(),
   lineas: z.array(LineaLiquidada),
   subtotal: z.string(),
