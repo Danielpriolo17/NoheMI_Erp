@@ -656,6 +656,7 @@ model Sucursal {
   facturas           Factura[]
   orden_compras      OrdenCompra[]
   presupuesto_ventas PresupuestoVenta[]
+  preventas          Preventa[]
   terminals          Terminal[]
   turno_cajas        TurnoCaja[]
   usuario_sucursals  UsuarioSucursal[]
@@ -770,7 +771,8 @@ model Usuario {
   precio_historials      PrecioHistorial[]      @relation("PrecioHistorialUsuario")
   conteo_primero         ConteoLinea[]          @relation("ConteoPrimero")
   conteo_segundo         ConteoLinea[]          @relation("ConteoSegundo")
-  cotizacions            Cotizacion[]
+  cotizacions            Cotizacion[]           @relation("CotizacionVendedor")
+  cotizaciones_anuladas  Cotizacion[]           @relation("CotizacionAnulador")
   cuenta_investigacions  CuentaInvestigacion[] @relation("CuentaInvestigacionResponsable")
   cuentas_investigacion_resueltas CuentaInvestigacion[] @relation("CuentaInvestigacionResolutor")
   empleado               Empleado?
@@ -986,6 +988,7 @@ model AprobacionSupervisor {
   terminal    Terminal? @relation(fields: [terminal_id], references: [id])
 
   // — relaciones inversas —
+  cotizacions  Cotizacion[]
   factura      Factura?
   nota_credito NotaCredito?
 
@@ -1931,6 +1934,7 @@ model ListaPrecio {
 
   // — relaciones inversas —
   clientes           Cliente[]
+  cotizacions        Cotizacion[]
   escala_descuentos  EscalaDescuento[]
   lista_precio_items ListaPrecioItem[]
   precio_historials  PrecioHistorial[]
@@ -2102,27 +2106,39 @@ model PersonaAutorizada {
 }
 
 model Cotizacion {
-  id             String           @id @default(uuid(7)) @db.Uuid
-  numero         String           @unique @db.VarChar(30)
-  cliente_id     String           @db.Uuid
-  direccion_id   String?          @db.Uuid
-  vendedor_id    String           @db.Uuid
-  sucursal_id    String           @db.Uuid
-  estado         EstadoCotizacion @default(BORRADOR)
-  vigente_hasta  DateTime         @db.Date
-  reserva_hasta  DateTime?        @db.Timestamptz(3)
-  condiciones    String?
-  valor_flete    Decimal          @default(0) @db.Decimal(18, 2)
-  subtotal       Decimal          @default(0) @db.Decimal(18, 2)
-  impuestos      Decimal          @default(0) @db.Decimal(18, 2)
-  total          Decimal          @default(0) @db.Decimal(18, 2)
-  creado_en      DateTime         @default(now()) @db.Timestamptz(3)
-  actualizado_en DateTime         @updatedAt @db.Timestamptz(3)
+  id               String           @id @default(uuid(7)) @db.Uuid
+  numero           String           @unique @db.VarChar(30)
+  cliente_id       String           @db.Uuid
+  direccion_id     String?          @db.Uuid /// obra o dirección de entrega
+  vendedor_id      String           @db.Uuid
+  sucursal_id      String           @db.Uuid
+  lista_precio_id  String           @db.Uuid /// lista con la que se liquidó
+  estado           EstadoCotizacion @default(BORRADOR)
+  vigencia_dias    Int              @default(15) @db.SmallInt
+  vigente_hasta    DateTime         @db.Date
+  reserva_hasta    DateTime?        @db.Timestamptz(3) /// reserva temporal de inventario
+  condiciones      String? /// condiciones de entrega y flete
+  observaciones    String?          @db.VarChar(500)
+  valor_flete      Decimal          @default(0) @db.Decimal(18, 2) /// transporte de carga: sin IVA
+  subtotal         Decimal          @default(0) @db.Decimal(18, 2)
+  impuestos        Decimal          @default(0) @db.Decimal(18, 2)
+  total            Decimal          @default(0) @db.Decimal(18, 2)
+  emitida_en       DateTime?        @db.Timestamptz(3)
+  aprobacion_id    String?          @db.Uuid /// autorización de descuentos fuera de rango
+  enviada_en       DateTime?        @db.Timestamptz(3)
+  anulada_en       DateTime?        @db.Timestamptz(3)
+  anulada_por_id   String?          @db.Uuid
+  motivo_anulacion String?          @db.VarChar(250)
+  creado_en        DateTime         @default(now()) @db.Timestamptz(3)
+  actualizado_en   DateTime         @updatedAt @db.Timestamptz(3)
 
-  cliente   Cliente           @relation(fields: [cliente_id], references: [id])
-  direccion ClienteDireccion? @relation(fields: [direccion_id], references: [id])
-  vendedor  Usuario           @relation(fields: [vendedor_id], references: [id])
-  sucursal  Sucursal          @relation(fields: [sucursal_id], references: [id])
+  cliente      Cliente               @relation(fields: [cliente_id], references: [id])
+  direccion    ClienteDireccion?     @relation(fields: [direccion_id], references: [id])
+  vendedor     Usuario               @relation("CotizacionVendedor", fields: [vendedor_id], references: [id])
+  sucursal     Sucursal              @relation(fields: [sucursal_id], references: [id])
+  lista_precio ListaPrecio           @relation(fields: [lista_precio_id], references: [id])
+  aprobacion   AprobacionSupervisor? @relation(fields: [aprobacion_id], references: [id])
+  anulada_por  Usuario?              @relation("CotizacionAnulador", fields: [anulada_por_id], references: [id])
 
   // — relaciones inversas —
   cotizacion_lineas CotizacionLinea[]
@@ -2130,6 +2146,8 @@ model Cotizacion {
   preventas         Preventa[]
 
   @@index([vendedor_id, creado_en])
+  @@index([estado, sucursal_id, creado_en(sort: Desc)], map: "cotizacion_estado_idx")
+  @@index([cliente_id, creado_en(sort: Desc)], map: "cotizacion_cliente_idx")
   @@map("cotizacion")
   @@schema("public")
 }
@@ -2137,20 +2155,29 @@ model Cotizacion {
 model CotizacionLinea {
   id                       String  @id @default(uuid(7)) @db.Uuid
   cotizacion_id            String  @db.Uuid
+  orden                    Int     @default(0) @db.SmallInt
   producto_id              String  @db.Uuid
   producto_unidad_id       String  @db.Uuid
-  bodega_id                String? @db.Uuid
+  bodega_id                String? @db.Uuid /// de dónde sale; sin bodega, la de mostrador de la sede
   cantidad                 Decimal @db.Decimal(18, 4)
   cantidad_base            Decimal @db.Decimal(18, 4)
-  precio_unitario          Decimal @db.Decimal(18, 6)
-  descuento_pct            Decimal @default(0) @db.Decimal(5, 2)
+  precio_lista             Decimal @default(0) @db.Decimal(18, 6) /// por presentación, sin IVA
+  descuento_volumen_pct    Decimal @default(0) @db.Decimal(5, 2)
+  descuento_pct            Decimal @default(0) @db.Decimal(5, 2) /// descuento manual
+  precio_unitario          Decimal @db.Decimal(18, 6) /// final por presentación, sin IVA
+  iva_pct                  Decimal @default(0) @db.Decimal(5, 2)
+  subtotal                 Decimal @default(0) @db.Decimal(18, 2)
+  iva                      Decimal @default(0) @db.Decimal(18, 2)
+  total                    Decimal @default(0) @db.Decimal(18, 2)
   cantidad_convertida_base Decimal @default(0) @db.Decimal(18, 4)
+  cantidad_reservada_base  Decimal @default(0) @db.Decimal(18, 4)
 
   cotizacion      Cotizacion     @relation(fields: [cotizacion_id], references: [id])
   producto        Producto       @relation(fields: [producto_id], references: [id])
   producto_unidad ProductoUnidad @relation(fields: [producto_unidad_id], references: [id])
   bodega          Bodega?        @relation(fields: [bodega_id], references: [id])
 
+  @@unique([cotizacion_id, producto_unidad_id], map: "cotizacion_linea_presentacion_unica")
   @@map("cotizacion_linea")
   @@schema("public")
 }
@@ -2161,7 +2188,8 @@ model Preventa {
   codigo_ticket  String         @unique @db.VarChar(30)
   cliente_id     String?        @db.Uuid
   vendedor_id    String         @db.Uuid
-  terminal_id    String         @db.Uuid
+  sucursal_id    String         @db.Uuid /// la cobra cualquier caja de la sede
+  terminal_id    String?        @db.Uuid
   cotizacion_id  String?        @db.Uuid
   estado         EstadoPreventa @default(ABIERTA)
   expira_en      DateTime       @db.Timestamptz(3)
@@ -2170,13 +2198,15 @@ model Preventa {
 
   cliente    Cliente?    @relation(fields: [cliente_id], references: [id])
   vendedor   Usuario     @relation(fields: [vendedor_id], references: [id])
-  terminal   Terminal    @relation(fields: [terminal_id], references: [id])
+  sucursal   Sucursal    @relation(fields: [sucursal_id], references: [id])
+  terminal   Terminal?   @relation(fields: [terminal_id], references: [id])
   cotizacion Cotizacion? @relation(fields: [cotizacion_id], references: [id])
 
   // — relaciones inversas —
   factura         Factura?
   preventa_lineas PreventaLinea[]
 
+  @@index([sucursal_id, estado, creado_en(sort: Desc)], map: "preventa_sucursal_estado_idx")
   @@map("preventa")
   @@schema("public")
 }

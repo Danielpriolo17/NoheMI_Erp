@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Calculator, CheckCircle2, FileClock, Lock, LockOpen, Users } from 'lucide-react';
+import { Calculator, CheckCircle2, FileClock, FilePlus2, Lock, LockOpen, Users } from 'lucide-react';
 import { ClienteDetalle, type CuentaAbierta, NOMBRES_SEGMENTO } from '@nohemi/contracts';
 import { Alerta, Badge, Boton, Card, cn } from '@nohemi/ui';
 import { Cargando } from '@/components/comun/Cargando';
 import { Migas } from '@/components/comun/Migas';
 import { useRecurso } from '@/hooks/useRecurso';
 import { fechaCorta, formatoPesos } from '@/lib/formato';
+import { useSesion } from '@/lib/sesion/SesionProvider';
 import { formatoFechaHora } from '@/lib/inventario';
 import { TONO_SEGMENTO } from '@/lib/precios';
 import { AutorizadosCliente } from './AutorizadosCliente';
@@ -65,6 +66,7 @@ function CarteraPendiente({ cuentas }: { cuentas: readonly CuentaAbierta[] }) {
 /** RF-12 · Ficha del cliente: cupo y cartera, condiciones, datos, obras y personas autorizadas. */
 export function FichaCliente({ id, recienCreado }: { id: string; recienCreado: boolean }) {
   const cliente = useRecurso(UUID.test(id) ? `/ventas/clientes/${id}` : null, ClienteDetalle);
+  const { tienePermiso } = useSesion();
   const [bloqueo, setBloqueo] = useState<'bloquear' | 'desbloquear' | null>(null);
 
   useEffect(() => {
@@ -102,6 +104,13 @@ export function FichaCliente({ id, recienCreado }: { id: string; recienCreado: b
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {tienePermiso('cotizaciones:crear') && c.estado === 'ACTIVO' && (
+            <Link href={`/ventas/cotizaciones/nueva?cliente=${c.id}`} className="inline-flex">
+              <Boton variante="secundario" icono={<FilePlus2 size={15} />} tabIndex={-1}>
+                Nueva cotización
+              </Boton>
+            </Link>
+          )}
           <Link href={`/ventas/precios?cliente=${c.id}`} className="inline-flex">
             <Boton variante="secundario" icono={<Calculator size={15} />} tabIndex={-1}>
               Consultar precios

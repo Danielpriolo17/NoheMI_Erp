@@ -99,3 +99,13 @@ Migración `20261202000100_invariantes`. La API traduce los SQLSTATE `NHxxx` a e
 | Comprobante de transferencia no reutilizable (RF-18) | PK compuesta | 23505 |
 | Bitácora con cadena SHA-256 verificable (`audit.verificar_cadena()`) | Trigger SECURITY DEFINER | — |
 | Contraseñas y PIN solo Argon2id (RNF-03) | CHECK | 23514 |
+
+|------------------------------------------------------------------------
+| CONTRASENAS PRUEBA
+|------------------------------------------------------------------------
+✔ cajera1    CAJERO
+✔ contador1  CONTADOR + supervisor
+✔ bodega1    BODEGUERO
+✔ gerente1   ADMIN + supervisor
+✔ vendedor1  VENDEDOR
+Contraseña de todos: Prueba#Ferre2026
