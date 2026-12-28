@@ -93,7 +93,7 @@ export function DialogoAjusteMasivo({
       icono={<Wand2 size={18} />}
       onCerrar={onCerrar}
       bloqueado={enviando}
-      className="max-w-2xl"
+      className="sm:max-w-2xl"
       pie={
         <>
           <Boton variante="secundario" onClick={onCerrar} disabled={enviando}>

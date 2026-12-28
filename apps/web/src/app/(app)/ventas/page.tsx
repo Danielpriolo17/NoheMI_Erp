@@ -9,7 +9,6 @@ import { ProtegerModulo } from '@/components/sesion/ProtegerModulo';
 import { useSesion } from '@/lib/sesion/SesionProvider';
 
 const PENDIENTES = [
-  { titulo: 'Cotizaciones', descripcion: 'Cotización formal, vigencia, reserva temporal y conversión a venta (RF-13).', icono: FileText, hito: 'Hito 3.2' },
   { titulo: 'Preventa y facturación POS', descripcion: 'Ticket de preventa, cobro en caja y factura electrónica (RF-14).', icono: Receipt, hito: 'Hito 3.3' },
   { titulo: 'Custodia y entregas parciales', descripcion: 'Material facturado pendiente por retirar y vales de retiro (RF-15).', icono: PackageCheck, hito: 'Hito 3.4' },
   { titulo: 'Despachos, rutas y portería', descripcion: 'Alistamiento, rutas por zona, manifiesto y control de salida (RF-16).', icono: Truck, hito: 'Hito 3.5' },
@@ -41,6 +40,16 @@ export default function PaginaVentas() {
           <p className="mt-0.5 text-[13px] text-nh-muted">Precios por segmento, clientes y cupos, cotizaciones, facturación en caja, custodia, despachos y devoluciones.</p>
         </header>
         <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {tienePermiso('cotizaciones:leer') && (
+            <li>
+              <Acceso
+                href="/ventas/cotizaciones"
+                icono={<FileText size={20} strokeWidth={1.75} />}
+                titulo="Cotizaciones"
+                descripcion="Cotización formal numerada con vigencia, reserva temporal, envío al cliente y conversión a preventa (RF-13)."
+              />
+            </li>
+          )}
           {tienePermiso('cotizaciones:leer') && (
             <li>
               <Acceso

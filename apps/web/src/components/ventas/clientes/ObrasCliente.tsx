@@ -149,7 +149,7 @@ export function ObrasCliente({ cliente, onCambio }: { cliente: ClienteDetalle; o
           titulo={form.obra ? `Editar obra ${form.obra.nombreObra}` : 'Nueva obra o dirección de entrega'}
           onCerrar={() => setForm(null)}
           bloqueado={enviando}
-          className="max-w-2xl"
+          className="sm:max-w-2xl"
           pie={
             <>
               <Boton variante="secundario" onClick={() => setForm(null)} disabled={enviando}>
