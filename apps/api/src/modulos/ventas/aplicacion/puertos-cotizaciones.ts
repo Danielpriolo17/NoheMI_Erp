@@ -52,6 +52,8 @@ export interface LineaRef {
   readonly cantidadBase: string;
   readonly convertidaBase: string;
   readonly reservadaBase: string;
+  readonly precioLista: string;
+  readonly descuentoVolumenPct: string;
   readonly descuentoManualPct: string;
   readonly precioUnitario: string;
   readonly ivaPct: string;
@@ -101,13 +103,20 @@ export interface EmisionGuardar {
 
 export interface LineaPreventaGuardar {
   readonly lineaId: string;
+  readonly orden: number;
   readonly productoId: string;
   readonly productoUnidadId: string;
   readonly bodegaId: string;
   readonly cantidad: string;
   readonly cantidadBase: string;
+  readonly precioLista: string;
+  readonly descuentoVolumenPct: string;
   readonly precioUnitario: string;
   readonly descuentoPct: string;
+  readonly ivaPct: string;
+  readonly subtotal: string;
+  readonly iva: string;
+  readonly total: string;
   /** Unidades reservadas que vuelven al disponible. */
   readonly liberarBase: string;
 }
@@ -119,6 +128,8 @@ export interface ConversionGuardar {
     readonly terminalId: string | null;
     readonly clienteId: string;
     readonly expiraEn: Date;
+    readonly subtotal: string;
+    readonly impuestos: string;
     readonly total: string;
   };
   readonly lineas: readonly LineaPreventaGuardar[];

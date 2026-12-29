@@ -15,6 +15,7 @@ const EJEMPLOS: Record<CodigoAccionSupervisada, Omit<PeticionAutorizacion, 'acci
   'cliente:liberar_cupo': { recursoTipo: 'cliente', recursoId: 'NIT 900123456', contexto: { excedente: 1250000 }, resumen: 'Excede el cupo en $ 1.250.000' },
   'devolucion:aprobar': { recursoTipo: 'factura', recursoId: 'FE-10101', contexto: { lineas: 2 }, resumen: '2 líneas · mercancía inspeccionada' },
   'caja:abrir_cajon': { contexto: {}, motivo: 'Cambio de sencillo para cliente' },
+  'caja:entregar_base': { recursoTipo: 'terminal', recursoId: 'CAJA-01', contexto: { baseInicial: '200000.00' }, resumen: 'Base de $ 200.000 para abrir la caja' },
 };
 
 export function LaboratorioAutorizaciones() {

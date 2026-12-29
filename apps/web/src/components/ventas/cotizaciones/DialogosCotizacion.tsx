@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowRightLeft, Ban, CheckCircle2, Clock, Send, Ticket } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, Ban, CheckCircle2, Clock, Printer, Send, Ticket } from 'lucide-react';
 import {
   AnulacionCotizacion, CotizacionEmitida, type CotizacionDetalle, ConversionCotizacion, EmisionCotizacion, PreventaCreada, VistaConversion,
   contextoDescuentosCotizacion,
@@ -162,7 +162,16 @@ export function DialogoConversion({ c, onCerrar, onHecho }: { c: CotizacionDetal
         titulo="Preventa generada"
         descripcion="El cliente presenta este código en cualquier caja de la sede para pagar."
         onCerrar={onHecho}
-        pie={<Boton onClick={onHecho}>Listo</Boton>}
+        pie={
+          <>
+            <a href={`/imprimir/preventa/${preventa.id}`} className="inline-flex">
+              <Boton variante="secundario" icono={<Printer size={15} />} tabIndex={-1}>
+                Imprimir ticket
+              </Boton>
+            </a>
+            <Boton onClick={onHecho}>Listo</Boton>
+          </>
+        }
       >
         <div className="space-y-3 text-center">
           <p className="font-mono text-3xl font-bold tracking-widest text-nh-strong">{preventa.codigoTicket}</p>

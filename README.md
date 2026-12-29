@@ -103,6 +103,7 @@ Migración `20261202000100_invariantes`. La API traduce los SQLSTATE `NHxxx` a e
 |------------------------------------------------------------------------
 | CONTRASENAS PRUEBA
 |------------------------------------------------------------------------
+✔ admin Pass: DanielP20201
 ✔ cajera1    CAJERO
 ✔ contador1  CONTADOR + supervisor
 ✔ bodega1    BODEGUERO
