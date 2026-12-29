@@ -2,14 +2,14 @@
 
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { ChevronRight, ClipboardList, FileText, PackageCheck, Receipt, Tags, Truck, Undo2, Users, Calculator } from 'lucide-react';
+import { ChevronRight, ClipboardList, FileText, PackageCheck, Receipt, ReceiptText, Tags, Truck, Undo2, Users, Calculator } from 'lucide-react';
 import { Badge, Card } from '@nohemi/ui';
 import { Migas } from '@/components/comun/Migas';
 import { ProtegerModulo } from '@/components/sesion/ProtegerModulo';
 import { useSesion } from '@/lib/sesion/SesionProvider';
 
 const PENDIENTES = [
-  { titulo: 'Preventa y facturación POS', descripcion: 'Ticket de preventa, cobro en caja y factura electrónica (RF-14).', icono: Receipt, hito: 'Hito 3.3' },
+  { titulo: 'Facturación POS', descripcion: 'Cobro del ticket o venta directa, pagos mixtos, factura electrónica y alistamiento (RF-14).', icono: Receipt, hito: 'Hito 3.3-B' },
   { titulo: 'Custodia y entregas parciales', descripcion: 'Material facturado pendiente por retirar y vales de retiro (RF-15).', icono: PackageCheck, hito: 'Hito 3.4' },
   { titulo: 'Despachos, rutas y portería', descripcion: 'Alistamiento, rutas por zona, manifiesto y control de salida (RF-16).', icono: Truck, hito: 'Hito 3.5' },
   { titulo: 'Devoluciones y notas crédito', descripcion: 'Inspección física, reingreso a Kardex y nota crédito (RF-17).', icono: Undo2, hito: 'Hito 3.6' },
@@ -47,6 +47,16 @@ export default function PaginaVentas() {
                 icono={<FileText size={20} strokeWidth={1.75} />}
                 titulo="Cotizaciones"
                 descripcion="Cotización formal numerada con vigencia, reserva temporal, envío al cliente y conversión a preventa (RF-13)."
+               />
+            </li>
+          )}
+          {(tienePermiso('cotizaciones:leer') || tienePermiso('facturacion:leer')) && (
+            <li>
+              <Acceso
+                href="/ventas/preventas"
+                icono={<ReceiptText size={20} strokeWidth={1.75} />}
+                titulo="Preventas de mostrador"
+                descripcion="El vendedor arma el pedido y entrega un ticket con código de barras que la caja escanea y cobra (RF-14)."
               />
             </li>
           )}

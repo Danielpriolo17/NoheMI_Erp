@@ -11,6 +11,7 @@ export const ACCIONES_SUPERVISADAS = {
   'cliente:liberar_cupo': { titulo: 'Liberar cupo de crédito bloqueado', permiso: 'finanzas:aprobar' },
   'devolucion:aprobar': { titulo: 'Autorizar devolución', permiso: 'devoluciones:aprobar' },
   'caja:abrir_cajon': { titulo: 'Abrir cajón sin venta', permiso: 'caja:aprobar' },
+  'caja:entregar_base': { titulo: 'Entregar base de caja', permiso: 'caja:aprobar' },
 } as const satisfies Record<string, { titulo: string; permiso: string }>;
 
 export type CodigoAccionSupervisada = keyof typeof ACCIONES_SUPERVISADAS;

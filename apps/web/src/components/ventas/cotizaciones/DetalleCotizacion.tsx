@@ -298,7 +298,9 @@ export function DetalleCotizacion({ id }: { id: string }) {
             <ul className="-mx-4 divide-y divide-nh-border border-y border-nh-border">
               {c.preventas.map((p) => (
                 <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-2 text-[12px]">
-                  <span className="font-mono text-[13px] font-semibold text-nh-strong">{p.codigoTicket}</span>
+                  <Link href={`/ventas/preventas/${p.id}`} className="font-mono text-[13px] font-semibold text-nh-strong hover:underline">
+                    {p.codigoTicket}
+                  </Link> 
                   <Badge tono={p.estado === 'COBRADA' ? 'exito' : p.estado === 'ABIERTA' ? 'primario' : 'neutro'}>{ESTADO_PREVENTA[p.estado]}</Badge>
                   <span className="text-nh-muted">
                     {formatoFechaHora(p.creadoEn)} · {p.vendedor}

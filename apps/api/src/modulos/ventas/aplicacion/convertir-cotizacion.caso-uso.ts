@@ -7,6 +7,7 @@ import { AUDITORIA, type RegistroAuditoria } from '../../auditoria/auditoria.pue
 import { fechaLocal } from '../../fiscal/dominio/numeracion';
 import type { SesionUsuario } from '../../identidad/dominio/sesion';
 import { conIva, estadoTrasConversion, estadoVista, importeLinea, permisosCotizacion, planConversion } from '../dominio/cotizaciones';
+import { totalesPreventa } from '../dominio/preventas';
 import { AdministrarCotizaciones, bodegaDe, leerParametros } from './administrar-cotizaciones.caso-uso';
 import { LiquidarPrecios } from './liquidar-precios.caso-uso';
 import { COTIZACIONES, type CotizacionRef, type CotizacionesRepositorio, type LineaPreventaGuardar } from './puertos-cotizaciones';
@@ -110,7 +111,6 @@ export class ConvertirCotizacion {
     const [sede] = await this.repo.sedes([cot.sucursalId]);
     const porId = new Map(cot.lineas.map((l) => [l.id, l]));
     const lineas: LineaPreventaGuardar[] = [];
-    let total = dec(0);
     for (const p of plan.value) {
       const l = porId.get(p.lineaId);
       if (!l) return err(domainError('VALIDACION', 'Línea inexistente'));
@@ -119,19 +119,26 @@ export class ConvertirCotizacion {
       const v = vigentes?.value.get(p.lineaId);
       if (v?.error) return err(domainError(v.error.codigo, `${l.sku}: ${v.error.mensaje}`, { lineaId: l.id }));
       const precioUnitario = v ? v.precioUnitario : l.precioUnitario;
-      total = total.plus(dec(v ? v.total : importeLinea(precioUnitario, p.cantidad, l.ivaPct).total));
+      const ivaPct = v ? v.ivaPct : l.ivaPct;
+      const importe = v ? { subtotal: v.subtotal, iva: v.iva, total: v.total } : importeLinea(precioUnitario, p.cantidad, ivaPct);
       lineas.push({
         lineaId: l.id,
+        orden: lineas.length + 1,
         productoId: l.productoId,
         productoUnidadId: l.productoUnidadId,
         bodegaId,
         cantidad: p.cantidad,
         cantidadBase: p.cantidadBase,
+        precioLista: v ? (v.precioLista ?? l.precioLista) : l.precioLista,
+        descuentoVolumenPct: v ? v.descuentoVolumenPct : l.descuentoVolumenPct,
         precioUnitario,
         descuentoPct: v ? v.descuentoManualPct : dec(l.descuentoManualPct).toFixed(2),
+        ivaPct,
+        ...importe,
         liberarBase: p.liberarBase,
       });
     }
+    const { subtotal, impuestos, total } = totalesPreventa(lineas);
 
     const convertidas = new Map(plan.value.map((p) => [p.lineaId, p.cantidadBase]));
     const nuevoEstado = estadoTrasConversion(
@@ -141,7 +148,7 @@ export class ConvertirCotizacion {
     const expiraEn = new Date(this.reloj.ahora().getTime() + parametros.vigenciaPreventaHoras * 3_600_000);
     const r = await this.repo.convertir(
       id,
-      { preventa: { vendedorId: s.usuarioId, sucursalId: cot.sucursalId, terminalId: s.terminal?.id ?? null, clienteId: cot.clienteId, expiraEn, total: total.toFixed(2) }, lineas },
+      { preventa: { vendedorId: s.usuarioId, sucursalId: cot.sucursalId, terminalId: s.terminal?.id ?? null, clienteId: cot.clienteId, expiraEn, subtotal, impuestos, total }, lineas },
       nuevoEstado,
     );
     if (!r.ok) return r;
@@ -155,8 +162,8 @@ export class ConvertirCotizacion {
       terminalId: s.terminal?.id ?? null,
       ip,
       valorAnterior: { estado: cot.estado },
-      valorNuevo: { estado: nuevoEstado, preventa: r.value.codigoTicket, total: total.toFixed(2), recalculada: vencida, lineas: lineas.length },
+      valorNuevo: { estado: nuevoEstado, preventa: r.value.codigoTicket, total, recalculada: vencida, lineas: lineas.length },
     });
-    return ok({ id: r.value.id, codigoTicket: r.value.codigoTicket, expiraEn: expiraEn.toISOString(), total: total.toFixed(2), recalculada: vencida });
+    return ok({ id: r.value.id, codigoTicket: r.value.codigoTicket, expiraEn: expiraEn.toISOString(), total, recalculada: vencida });
   }
 }

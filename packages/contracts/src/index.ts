@@ -12,4 +12,6 @@ export * from './conteos';
 export * from './precios';
 export * from './clientes';
 export * from './cotizaciones';
+export * from './preventas';
+export * from './caja';
 
