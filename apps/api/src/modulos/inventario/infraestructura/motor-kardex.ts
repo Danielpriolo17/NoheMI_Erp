@@ -66,6 +66,7 @@ export async function registrarMovimientos(tx: Transaccion, doc: DocumentoKardex
       naturaleza: m.naturaleza,
       cantidad: m.cantidad,
       ...(m.costoUnitario === undefined ? {} : { costoUnitario: m.costoUnitario }),
+      ...(m.aCustodia ? { aCustodia: true } : {}),
     });
     if (!r.ok) throw new RechazoTransaccion(r.error);
     saldos.set(k, r.value.saldo);

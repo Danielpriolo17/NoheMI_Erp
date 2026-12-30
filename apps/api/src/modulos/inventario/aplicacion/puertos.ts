@@ -49,6 +49,8 @@ export interface MovimientoPlaneado {
   readonly cantidad: string;
   /** Entradas: costo por unidad base (sin él, al CPP vigente). */
   readonly costoUnitario?: string;
+  /** Salida por venta: pasa de disponible a custodia (el físico sale después). */
+  readonly aCustodia?: boolean;
 }
 
 export type EstadoSerie = 'EN_STOCK' | 'VENDIDA' | 'EN_CUSTODIA' | 'ENTREGADA' | 'DEVUELTA' | 'EN_GARANTIA' | 'DADA_DE_BAJA';

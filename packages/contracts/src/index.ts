@@ -14,4 +14,5 @@ export * from './clientes';
 export * from './cotizaciones';
 export * from './preventas';
 export * from './caja';
+export * from './pos';
 

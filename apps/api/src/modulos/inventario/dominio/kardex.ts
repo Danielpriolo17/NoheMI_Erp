@@ -8,7 +8,7 @@
  */
 import {
   type Decimal, type DomainError, type Result, type SaldoInventario, cantidad, costoSalida, costoUnitario, dec, dinero, domainError, err,
-  expresarEnEmpaques, ingresar, ok, recalcularCpp, retirar,
+    expresarEnEmpaques, facturar, ingresar, ok, recalcularCpp, retirar, 
 } from '@nohemi/domain-core';
 
 export type Naturaleza = 'ENTRADA' | 'SALIDA';
@@ -34,8 +34,13 @@ export interface MovimientoSolicitado {
   readonly naturaleza: Naturaleza;
   /** En unidad base, > 0, hasta 4 decimales. */
   readonly cantidad: string;
-  /** Solo entradas: costo por unidad base. Sin él, la entrada se valora al CPP vigente. */
+  /** Costo unitario para entradas; si se omite, se usa el CPP vigente. */
   readonly costoUnitario?: string;
+  /**
+   * Solo salidas por venta (RF-14/RF-15): lo facturado deja de ser existencia propia y pasa a
+   * custodia hasta su salida física; el físico no cambia. Respeta el bloqueo por faltante (CB-02).
+   */
+  readonly aCustodia?: boolean;
 }
 
 export interface ResultadoMovimiento {
@@ -78,8 +83,8 @@ export function aplicarMovimiento(saldo: SaldoBodega, producto: CostoProducto, m
   const cpp = dec(producto.cpp);
   const total = dec(producto.existenciaTotal);
 
-  if (mov.naturaleza === 'SALIDA') {
-    const r = retirar(antes, q);
+    if (mov.naturaleza === 'SALIDA') {
+    const r = mov.aCustodia ? facturar(antes, q) : retirar(antes, q);
     if (!r.ok) {
       if (r.error.codigo !== 'STOCK_INSUFICIENTE') return r;
       return err(

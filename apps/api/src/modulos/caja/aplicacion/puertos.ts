@@ -1,6 +1,6 @@
 import type { TurnoCaja } from '@nohemi/contracts';
 import type { DomainError, Result } from '@nohemi/domain-core';
-import type { TerminalCaja, TurnoVigente } from '../dominios/turnos';
+import type { TerminalCaja, TurnoVigente } from '../dominio/turnos';
 
 export const TURNOS = Symbol('TURNOS');
 
