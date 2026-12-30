@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, ArrowLeftRight, Banknote, CheckCircle2, LockOpen, MonitorSmartphone, ReceiptText, ScanBarcode, Wallet } from 'lucide-react';
+import { PanelConfirmaciones } from './PanelConfirmaciones';
 import { EstadoCaja } from '@nohemi/contracts';
 import { Alerta, Badge, Boton, Card, KpiRow } from '@nohemi/ui';
 import { Cargando } from '@/components/comun/Cargando';
@@ -14,7 +15,6 @@ import { useSesion } from '@/lib/sesion/SesionProvider';
 import { DialogoAperturaTurno } from './DialogoAperturaTurno';
 
 const PENDIENTES = [
-  { titulo: 'Cobro POS y pagos mixtos', descripcion: 'Escaneo del ticket o venta directa, factura, tirilla, vueltos y orden de alistamiento (RF-14, RF-18).', icono: ScanBarcode, hito: 'Hito 3.3-B' },
   { titulo: 'Sangrías y avances', descripcion: 'Retiros parciales de efectivo con tope por terminal (RF-19).', icono: ArrowLeftRight, hito: 'Hito 4' },
   { titulo: 'Arqueo ciego y cierre', descripcion: 'Conteo por denominación sin ver el saldo teórico (RF-20).', icono: Banknote, hito: 'Hito 4' },
 ] as const;
@@ -39,6 +39,13 @@ export function PanelCaja() {
           <Boton icono={<LockOpen size={15} />} onClick={() => setAbriendo(true)}>
             Abrir turno
           </Boton>
+        )}
+        {c?.esPropio && c.turno?.estado === 'ABIERTO' && tienePermiso('facturacion:crear') && (
+          <Link href="/caja/pos" className="inline-flex">
+            <Boton icono={<ScanBarcode size={15} />} tabIndex={-1}>
+              Ir al punto de venta
+            </Boton>
+          </Link>
         )}
       </header>
 
@@ -114,6 +121,7 @@ export function PanelCaja() {
           <Card icono={<ReceiptText size={20} strokeWidth={1.75} />} titulo="Preventas que esperan cobro" descripcion="Tickets de los vendedores de la sede; escanee el código para abrir el pedido." />
         </Link>
       )}
+      {tienePermiso('caja:aprobar') && <PanelConfirmaciones />}
 
       <section aria-labelledby="titulo-pendientes-caja">
         <h2 id="titulo-pendientes-caja" className="mb-3 text-sm font-semibold text-nh-strong">

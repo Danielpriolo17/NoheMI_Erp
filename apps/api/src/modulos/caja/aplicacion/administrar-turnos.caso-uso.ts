@@ -4,7 +4,7 @@ import { type AsyncResult, type DomainError, domainError, err, ok } from '@nohem
 import { ConsumirAprobacion } from '../../autorizacion/aplicacion/consumir-aprobacion';
 import { AUDITORIA, type RegistroAuditoria } from '../../auditoria/auditoria.puerto';
 import { type SesionUsuario, tienePermiso } from '../../identidad/dominio/sesion';
-import { evaluarApertura, parametroDinero, validarBase } from '../dominios/turnos';
+import { evaluarApertura, parametroDinero, validarBase } from '../dominio/turnos';
 import { TURNOS, type TurnosRepositorio } from './puertos';
 
 const MENSAJES_DUPLICADO: Record<string, string> = {

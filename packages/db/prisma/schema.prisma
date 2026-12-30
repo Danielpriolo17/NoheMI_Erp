@@ -989,11 +989,13 @@ model AprobacionSupervisor {
   terminal    Terminal? @relation(fields: [terminal_id], references: [id])
 
   // — relaciones inversas —
-  cotizacions  Cotizacion[]
-  factura      Factura?
-  nota_credito NotaCredito?
-  preventas    Preventa[]
-  turno_caja   TurnoCaja?
+  cotizacions          Cotizacion[]
+  factura              Factura?     @relation("FacturaAnulacion")
+  factura_descuento    Factura?     @relation("FacturaDescuento")
+  factura_credito      Factura?     @relation("FacturaCredito")
+  nota_credito         NotaCredito?
+  preventas            Preventa[]
+  turno_caja           TurnoCaja?
 
   @@index([solicitante_id, emitida_en])
   @@index([aprobador_id, emitida_en])
@@ -2291,6 +2293,9 @@ model Factura {
   anulada_en              DateTime?        @db.Timestamptz(3)
   motivo_anulacion        String?
   aprobacion_anulacion_id String?          @unique @db.Uuid
+  aprobacion_descuento_id String?          @unique @db.Uuid /// descuentos fuera del libre en venta directa (RF-12)
+  aprobacion_credito_id   String?          @unique @db.Uuid /// liberación de cupo bloqueado (RF-12)
+  observaciones           String?          @db.VarChar(250)
   creado_en               DateTime         @default(now()) @db.Timestamptz(3)
 
   consecutivo          Consecutivo           @relation(fields: [consecutivo_id], references: [id])
@@ -2303,7 +2308,9 @@ model Factura {
   sucursal             Sucursal              @relation(fields: [sucursal_id], references: [id])
   preventa             Preventa?             @relation(fields: [preventa_id], references: [id])
   cotizacion           Cotizacion?           @relation(fields: [cotizacion_id], references: [id])
-  aprobacion_anulacion AprobacionSupervisor? @relation(fields: [aprobacion_anulacion_id], references: [id])
+  aprobacion_anulacion AprobacionSupervisor? @relation("FacturaAnulacion", fields: [aprobacion_anulacion_id], references: [id])
+  aprobacion_descuento AprobacionSupervisor? @relation("FacturaDescuento", fields: [aprobacion_descuento_id], references: [id])
+  aprobacion_credito   AprobacionSupervisor? @relation("FacturaCredito", fields: [aprobacion_credito_id], references: [id])
 
   // — relaciones inversas —
   cuenta_por_cobrar             CuentaPorCobrar?
@@ -2320,6 +2327,7 @@ model Factura {
   @@index([turno_caja_id])
   @@index([fecha_contable])
   @@index([estado_fiscal])
+  @@index([sucursal_id, fecha_emision(sort: Desc)], map: "factura_sucursal_emision_idx")
   @@map("factura")
   @@schema("public")
 }
@@ -2336,7 +2344,8 @@ model FacturaLinea {
   cantidad_base           Decimal @db.Decimal(18, 4)
   precio_lista            Decimal @db.Decimal(18, 6)
   precio_unitario         Decimal @db.Decimal(18, 6)
-  descuento_pct           Decimal @default(0) @db.Decimal(5, 2)
+  descuento_pct           Decimal @default(0) @db.Decimal(5, 2) /// descuento manual
+  descuento_volumen_pct   Decimal @default(0) @db.Decimal(5, 2)
   impuesto_id             String? @db.Uuid
   tarifa_impuesto_pct     Decimal @default(0) @db.Decimal(7, 4)
   valor_impuesto          Decimal @default(0) @db.Decimal(18, 2)
@@ -2699,6 +2708,8 @@ model Pago {
   saldo_favor_id      String?                @db.Uuid
   estado_confirmacion EstadoConfirmacionPago @default(NO_REQUIERE)
   confirmado_por_id   String?                @db.Uuid
+  confirmado_en       DateTime?              @db.Timestamptz(3)
+  motivo_rechazo      String?                @db.VarChar(250)
   fecha_contable      DateTime               @db.Date
   creado_en           DateTime               @default(now()) @db.Timestamptz(3)
 

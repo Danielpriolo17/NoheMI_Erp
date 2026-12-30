@@ -9,7 +9,6 @@ import { ProtegerModulo } from '@/components/sesion/ProtegerModulo';
 import { useSesion } from '@/lib/sesion/SesionProvider';
 
 const PENDIENTES = [
-  { titulo: 'Facturación POS', descripcion: 'Cobro del ticket o venta directa, pagos mixtos, factura electrónica y alistamiento (RF-14).', icono: Receipt, hito: 'Hito 3.3-B' },
   { titulo: 'Custodia y entregas parciales', descripcion: 'Material facturado pendiente por retirar y vales de retiro (RF-15).', icono: PackageCheck, hito: 'Hito 3.4' },
   { titulo: 'Despachos, rutas y portería', descripcion: 'Alistamiento, rutas por zona, manifiesto y control de salida (RF-16).', icono: Truck, hito: 'Hito 3.5' },
   { titulo: 'Devoluciones y notas crédito', descripcion: 'Inspección física, reingreso a Kardex y nota crédito (RF-17).', icono: Undo2, hito: 'Hito 3.6' },
@@ -40,6 +39,16 @@ export default function PaginaVentas() {
           <p className="mt-0.5 text-[13px] text-nh-muted">Precios por segmento, clientes y cupos, cotizaciones, facturación en caja, custodia, despachos y devoluciones.</p>
         </header>
         <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {tienePermiso('facturacion:crear') && (
+            <li>
+              <Acceso
+                href="/caja/pos"
+                icono={<Receipt size={20} strokeWidth={1.75} />}
+                titulo="Punto de venta"
+                descripcion="Cobro del ticket o venta directa con pagos mixtos, factura electrónica o POS, tirilla y alistamiento (RF-14, RF-18)."
+              />
+            </li>
+          )}
             {tienePermiso('cotizaciones:leer') && (
             <li>
               <Acceso

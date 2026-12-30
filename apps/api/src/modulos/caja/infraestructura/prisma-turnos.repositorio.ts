@@ -4,7 +4,7 @@ import { type DomainError, type Result, err, ok } from '@nohemi/domain-core';
 import { traducirErrorBaseDatos } from '../../../comun/errores/errores-base-datos';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import type { NuevoTurno, TurnosRepositorio } from '../aplicacion/puertos';
-import type { TerminalCaja, TurnoVigente } from '../dominios/turnos';
+import type { TerminalCaja, TurnoVigente } from '../dominio/turnos';
 
 const SELECCION = {
   id: true,

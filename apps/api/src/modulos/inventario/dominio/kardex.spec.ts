@@ -13,13 +13,14 @@ describe('Motor de Kardex con CPP (RF-09)', () => {
   const producto = (cpp: string, existenciaTotal: string) => ({ sku: 'CAB-312', cpp, existenciaTotal });
 
   it('la primera entrada fija el CPP y las siguientes lo promedian', () => {
-    const r1 = valor(aplicarMovimiento(vacio, producto('0', '0'), { naturaleza: 'ENTRADA', cantidad: '1000', costoUnitario: '2500' }));
+    const r1 = valor(aplicarMovimiento(vacio, producto('0', '0'), { naturaleza: 'ENTRADA', cantidad: '1000', costoUnitario: '2500' } as Parameters<typeof aplicarMovimiento>[2]));
     expect(r1).toMatchObject({ saldoAnterior: '0', saldoNuevo: '1000', cppNuevo: '2500', costoTotal: '2500000' });
     // 1.000 m a $2.500 + 500 m a $2.800 → (2.500.000 + 1.400.000) / 1.500 = 2.600
-    const r2 = valor(aplicarMovimiento(saldo0('1000'), producto('2500', '1000'), { naturaleza: 'ENTRADA', cantidad: '500', costoUnitario: '2800' }));
+    const r2 = valor(aplicarMovimiento(saldo0('1000'), producto('2500', '1000'), { naturaleza: 'ENTRADA', cantidad: '500', costoUnitario: '2800' } as Parameters<typeof aplicarMovimiento>[2]));
     expect(r2).toMatchObject({ saldoNuevo: '1500', cppAnterior: '2500', cppNuevo: '2600', costoTotal: '1400000', existenciaTotalNueva: '1500' });
     // Con existencias en otra bodega, el CPP usa el total de la empresa
-    const r3 = valor(aplicarMovimiento(vacio, producto('2600', '1500'), { naturaleza: 'ENTRADA', cantidad: '3', costoUnitario: '1000' }));
+    const solicitudR3 = { naturaleza: 'ENTRADA' as const, cantidad: '3', costoUnitario: '1000' } as Parameters<typeof aplicarMovimiento>[2];
+    const r3 = valor(aplicarMovimiento(vacio, producto('2600', '1500'), solicitudR3));
     expect(r3.cppNuevo).toBe('2596.806387');
   });
 
@@ -38,7 +39,21 @@ describe('Motor de Kardex con CPP (RF-09)', () => {
     expect(sin.ok ? null : sin.error).toMatchObject({ codigo: 'STOCK_INSUFICIENTE', detalle: { disponible: '80', solicitado: '80.0001' } });
     expect(codigo(aplicarMovimiento(saldo, producto('1', '1'), { naturaleza: 'SALIDA', cantidad: '0' }))).toBe('VALIDACION');
     expect(codigo(aplicarMovimiento(saldo, producto('1', '1'), { naturaleza: 'SALIDA', cantidad: '1.00001' }))).toBe('DECIMALES_NO_PERMITIDOS');
-    expect(codigo(aplicarMovimiento(saldo, producto('1', '1'), { naturaleza: 'ENTRADA', cantidad: '1', costoUnitario: '-1' }))).toBe('VALIDACION');
+    expect(codigo(aplicarMovimiento(saldo, producto('1', '1'), { naturaleza: 'ENTRADA', cantidad: '-1' }))).toBe('VALIDACION');
+      });
+
+  it('la venta pasa lo facturado a custodia: baja la existencia propia, no el físico (RF-14)', () => {
+    const saldo = saldo0('100', '80', { reservado: '5', custodia: '15' });
+    expect(valor(aplicarMovimiento(saldo, producto('2600', '85'), { naturaleza: 'SALIDA', cantidad: '30', aCustodia: true }))).toMatchObject({
+      saldoAnterior: '85',
+      saldoNuevo: '55',
+      saldo: { fisico: '100', disponible: '50', reservado: '5', custodia: '45' },
+      costoTotal: '78000',
+      existenciaTotalNueva: '55',
+    });
+    const corto = aplicarMovimiento(saldo, producto('2600', '85'), { naturaleza: 'SALIDA', cantidad: '81', aCustodia: true });
+    expect(corto.ok ? null : corto.error).toMatchObject({ codigo: 'STOCK_INSUFICIENTE', detalle: { sku: 'CAB-312', disponible: '80', solicitado: '81' } });
+    expect(codigo(aplicarMovimiento({ ...saldo, bloqueadoVenta: true }, producto('1', '1'), { naturaleza: 'SALIDA', cantidad: '1', aCustodia: true }))).toBe('SKU_BLOQUEADO');
   });
 
   it('una entrada sin costo se valora al CPP vigente', () => {

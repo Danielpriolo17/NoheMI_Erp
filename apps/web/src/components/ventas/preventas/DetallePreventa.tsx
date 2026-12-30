@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Ban, CheckCircle2, Clock, KeyRound, Plus, Printer, ReceiptText, StickyNote } from 'lucide-react';
+import { Ban, CheckCircle2, Clock, KeyRound, Plus, Printer, ReceiptText, ScanBarcode, StickyNote } from 'lucide-react';
 import { AnulacionPreventa, PreventaDetalle } from '@nohemi/contracts';
 import { Alerta, AreaTexto, Badge, Boton, Card, Dialogo, KpiRow, cn } from '@nohemi/ui';
 import { CodigoBarrasSvg } from '@/components/catalogo/CodigoBarrasSvg';
@@ -124,6 +124,13 @@ export function DetallePreventa({ id, nueva = false }: { id: string; nueva?: boo
             <Link ref={imprimir} href={`/imprimir/preventa/${p.id}`} className="inline-flex rounded-md focus-visible:outline-2 focus-visible:outline-nh-primary-bright">
               <Boton icono={<Printer size={15} />} tabIndex={-1}>
                 Imprimir ticket
+              </Boton>
+            </Link>
+          )}
+          {p.permisos.cobrar && (
+            <Link href={`/caja/pos?ticket=${p.codigoTicket}`} className="inline-flex">
+              <Boton icono={<ScanBarcode size={15} />} tabIndex={-1}>
+                Cobrar en caja
               </Boton>
             </Link>
           )}

@@ -42,6 +42,7 @@ import { PreventasController } from './interfaz/preventas.controller';
     { provide: COTIZACIONES, useClass: PrismaCotizacionesRepositorio },
     { provide: PREVENTAS, useClass: PrismaPreventasRepositorio },
   ],
-  exports: [LiquidarPrecios, ConsultarCredito],
+    // Caja (Hito 3.3-B) cobra con la misma liquidación, el mismo crédito y los tickets de preventa
+  exports: [LiquidarPrecios, ConsultarCredito, PREVENTAS],
 })
 export class VentasModule {}
