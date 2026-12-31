@@ -15,4 +15,5 @@ export * from './cotizaciones';
 export * from './preventas';
 export * from './caja';
 export * from './pos';
+export * from './entregas';
 

@@ -1,8 +1,9 @@
 /**
  * Al terminar las pruebas, los usuarios que crearon las e2e («Prueba CAJERO», «Prueba
  * VENDEDOR»…) quedan inactivos para que no aparezcan en los selectores de la aplicación
- * (vendedor asignado, cajeros…), y sus preventas abiertas se anulan para que no queden en la
- * fila de cobro de la caja. Nunca se borran: la bitácora los referencia.
+ * (vendedor asignado, cajeros…), sus preventas abiertas se anulan para que no queden en la
+ * fila de cobro de la caja, ni las órdenes de alistamiento de las sedes de prueba en la de
+ * bodega. Nunca se borran: la bitácora los referencia.
  */
 require('dotenv/config');
 const { crearPrismaClient } = require('@nohemi/db');
@@ -22,6 +23,11 @@ module.exports = async function inactivarUsuariosDePrueba() {
       WHERE "estado" = 'ACTIVO'
         AND ("nombre_completo" LIKE 'Prueba %' OR "nombre_completo" = 'Usuario con clave temporal')
         AND "username" ~ '^[a-z0-9]{2,6}_[0-9a-f]{8}$'`;
+        // Las órdenes de alistamiento de las sedes de prueba (ya inactivas) no quedan en la fila de bodega
+    await prisma.$executeRaw`
+      UPDATE "orden_alistamiento" o SET "estado" = 'ANULADA', "observaciones" = 'Orden de prueba automática'
+      FROM "bodega" b
+      WHERE b."id" = o."bodega_id" AND b."estado" = 'INACTIVO' AND o."estado" IN ('PENDIENTE', 'EN_ALISTAMIENTO')`;
   } catch {
     // Sin base de datos (solo pruebas unitarias): no hay nada que limpiar
   } finally {

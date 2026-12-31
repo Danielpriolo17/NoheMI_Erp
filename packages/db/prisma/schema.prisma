@@ -2462,20 +2462,24 @@ model OrdenAlistamiento {
   factura_id    String             @db.Uuid
   bodega_id     String             @db.Uuid
   estado        EstadoAlistamiento @default(PENDIENTE)
-  asignado_a_id String?            @db.Uuid
-  iniciado_en   DateTime?          @db.Timestamptz(3)
-  finalizado_en DateTime?          @db.Timestamptz(3)
-  creado_en     DateTime           @default(now()) @db.Timestamptz(3)
+  asignado_a_id  String?            @db.Uuid
+  vale_retiro_id String?            @unique @db.Uuid /// retiro parcial desde custodia (RF-15)
+  observaciones  String?            @db.VarChar(250)
+  iniciado_en    DateTime?          @db.Timestamptz(3)
+  finalizado_en  DateTime?          @db.Timestamptz(3)
+  creado_en      DateTime           @default(now()) @db.Timestamptz(3)
 
-  factura    Factura  @relation(fields: [factura_id], references: [id])
-  bodega     Bodega   @relation(fields: [bodega_id], references: [id])
-  asignado_a Usuario? @relation(fields: [asignado_a_id], references: [id])
+  factura     Factura     @relation(fields: [factura_id], references: [id])
+  bodega      Bodega      @relation(fields: [bodega_id], references: [id])
+  asignado_a  Usuario?    @relation(fields: [asignado_a_id], references: [id])
+  vale_retiro ValeRetiro? @relation(fields: [vale_retiro_id], references: [id])
 
   // — relaciones inversas —
   orden_alistamiento_lineas OrdenAlistamientoLinea[]
   orden_salidas             OrdenSalida[]
 
   @@index([bodega_id, estado])
+  @@index([factura_id], map: "orden_alistamiento_factura_idx")
   @@map("orden_alistamiento")
   @@schema("public")
 }
@@ -2504,10 +2508,14 @@ model ValeRetiro {
   id                    String   @id @default(uuid(7)) @db.Uuid
   numero                String   @unique @db.VarChar(30)
   factura_id            String   @db.Uuid
-  persona_autorizada_id String   @db.Uuid
-  firma_url             String?  @db.VarChar(500)
-  emitido_por_id        String   @db.Uuid
-  creado_en             DateTime @default(now()) @db.Timestamptz(3)
+  persona_autorizada_id     String   @db.Uuid
+  firma_url                 String?  @db.VarChar(500)
+  firma_trazo               String? /// trazo SVG de la firma digital en pantalla
+  firma_fisica              Boolean  @default(false) /// firmó el vale impreso
+  identificacion_verificada Boolean  @default(false)
+  observaciones             String?  @db.VarChar(250)
+  emitido_por_id            String   @db.Uuid
+  creado_en                 DateTime @default(now()) @db.Timestamptz(3)
 
   factura            Factura           @relation(fields: [factura_id], references: [id])
   persona_autorizada PersonaAutorizada @relation(fields: [persona_autorizada_id], references: [id])
@@ -2516,7 +2524,9 @@ model ValeRetiro {
   // — relaciones inversas —
   movimiento_custodias MovimientoCustodia[]
   orden_salida         OrdenSalida?
+  orden_alistamiento   OrdenAlistamiento?
 
+  @@index([factura_id], map: "vale_retiro_factura_idx")
   @@map("vale_retiro")
   @@schema("public")
 }
@@ -2582,6 +2592,7 @@ model OrdenSalida {
 
   @@index([estado])
   @@index([ruta_id])
+  @@index([factura_id], map: "orden_salida_factura_idx")
   @@map("orden_salida")
   @@schema("public")
 }

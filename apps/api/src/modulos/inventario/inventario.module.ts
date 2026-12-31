@@ -36,6 +36,8 @@ import { TrasladosController } from './interfaz/traslados.controller';
     { provide: REPOSICION, useClass: PrismaReposicionRepositorio },
     { provide: MERMAS, useClass: PrismaMermasRepositorio },
     { provide: SERIES, useClass: PrismaSeriesRepositorio },
+    
   ],
+  exports: [AdministrarConteos],
 })
 export class InventarioModule {}
