@@ -15,6 +15,7 @@ import { SaludModule } from './modulos/salud/salud.module';
 import { TerminalesModule } from './modulos/terminales/terminales.module';
 import { VentasModule } from './modulos/ventas/ventas.module';
 import { CajaModule } from './modulos/caja/caja.module';
+import { EntregasModule } from './modulos/entregas/entregas.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { CajaModule } from './modulos/caja/caja.module';
     VentasModule,
     SaludModule,
     CajaModule,
+    EntregasModule,
   ],
   providers: [{ provide: APP_FILTER, useClass: FiltroErrores }],
 })

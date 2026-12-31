@@ -69,6 +69,7 @@ export const SQLSTATE_DOMINIO: Readonly<Record<string, CodigoError>> = {
   NH060: 'QR_UTILIZADO',
   NH070: 'AUDITORIA_INMUTABLE',
   NH080: 'TRANSICION_INVALIDA',
+  NH090: 'CUSTODIA_EXCEDIDA',
 };
 
 /** Restricciones CHECK cuyo nombre se traduce a un código de dominio específico. */
