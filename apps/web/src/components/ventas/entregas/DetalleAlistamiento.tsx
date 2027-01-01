@@ -113,7 +113,9 @@ export function DetalleAlistamiento({ id }: { id: string }) {
   }
   if (!o) return null;
   const terminada = o.estado === 'ALISTADA' || o.estado === 'CON_FALTANTE';
-  const salidaLista = o.salida?.estado === 'CARGADO';
+  // El domicilio no lleva comprobante para el cliente: su QR va en el manifiesto de la ruta
+  const domicilio = o.modalidad === 'DOMICILIO' && o.origen === 'VENTA';
+  const salidaLista = o.salida?.estado === 'CARGADO' && !domicilio;
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
@@ -162,9 +164,10 @@ export function DetalleAlistamiento({ id }: { id: string }) {
           <dt className="text-nh-muted">Salida</dt>
           <dd className="text-nh-strong">
             {o.salida ? (
-              <span className="font-mono">{o.salida.numero}</span>
-            ) : o.modalidad === 'DOMICILIO' && o.origen === 'VENTA' && terminada ? (
-              'Espera planilla de despacho'
+              <span className="font-mono">
+                {o.salida.numero}
+                {domicilio && <span className="font-sans text-nh-muted"> · a domicilio</span>}
+              </span>
             ) : (
               '—'
             )}
@@ -316,7 +319,7 @@ export function DetalleAlistamiento({ id }: { id: string }) {
 function ResultadoCierre({ cierre }: { cierre: AlistamientoFinalizado }) {
   return (
     <div className="space-y-2">
-      {cierre.salida && (
+      {cierre.salida && !cierre.esperaDespacho && (
         <Alerta tono="exito" icono={<CheckCircle2 size={15} />}>
           Mercancía en la zona de entrega. Imprima el comprobante{' '}
           <a href={`/imprimir/salida/${cierre.salida.id}`} target="_blank" rel="noreferrer" className="font-mono font-semibold underline">
@@ -325,11 +328,12 @@ function ResultadoCierre({ cierre }: { cierre: AlistamientoFinalizado }) {
           para que el cliente lo presente en portería.
         </Alerta>
       )}
-      {cierre.esperaDespacho && (
+      {cierre.esperaDespacho && cierre.salida && (
         <Alerta tono="info" icono={<Truck size={15} />}>
-          Es un domicilio: la mercancía queda alistada esperando la planilla de despacho.
+          Es un domicilio: la entrega <span className="font-mono font-semibold">{cierre.salida.numero}</span> queda lista para que logística la cargue en una ruta.
         </Alerta>
       )}
+      {!cierre.salida && <Alerta tono="alerta">No se alistó nada: todo queda en custodia del cliente.</Alerta>}
       {!cierre.salida && !cierre.esperaDespacho && <Alerta tono="alerta">No se alistó nada: todo queda en custodia del cliente.</Alerta>}
       {cierre.faltantes.length > 0 && (
         <Alerta tono="alerta" icono={<PackageX size={15} />}>

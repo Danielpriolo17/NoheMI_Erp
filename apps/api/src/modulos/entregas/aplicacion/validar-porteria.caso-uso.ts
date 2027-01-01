@@ -16,7 +16,8 @@ export interface GeneradorQrSalida {
 /**
  * CB-07 (barrera 3) · Portería escanea el QR de la orden de salida: ve qué debe salir contra la
  * factura y la libera una única vez. Un reescaneo queda en la bitácora como alerta. Quien cobró la
- * factura no puede liberarla.
+ * factura no puede liberarla. Un domicilio sale en el vehículo de su ruta con el cargue confirmado;
+ * con su última entrega validada, la ruta queda en camino (RF-16).
  */
 @Injectable()
 export class ValidarPorteria {
@@ -78,7 +79,13 @@ export class ValidarPorteria {
       terminalId: s.terminal?.id ?? null,
       ip,
       valorAnterior: { estado: 'CARGADO' },
-      valorNuevo: { estado: 'ENTREGADO', factura: r.value.factura.documento, lineas: r.value.lineas.map((l) => `${l.sku}: ${l.cantidadBase}`) },
+      valorNuevo: {
+        estado: r.value.tipo === 'DOMICILIO' ? 'EN_RUTA' : 'ENTREGADO',
+        factura: r.value.factura.documento,
+        ruta: a.value.ruta?.numero ?? null,
+        rutaEnCamino: a.value.ruta?.enRuta ?? null,
+        lineas: r.value.lineas.map((l) => `${l.sku}: ${l.cantidadBase}`),
+      },
     });
     return ok(a.value);
   }

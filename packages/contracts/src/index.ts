@@ -16,4 +16,6 @@ export * from './preventas';
 export * from './caja';
 export * from './pos';
 export * from './entregas';
+export * from './despachos';
+
 

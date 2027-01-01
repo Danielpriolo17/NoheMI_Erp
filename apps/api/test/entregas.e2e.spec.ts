@@ -307,10 +307,12 @@ describe('Alistamiento y portería (RF-15, CB-07)', () => {
     expect(padre.cantidad_entregada_base.toString()).toBe('2');
   });
 
-  it('el domicilio queda alistado esperando la planilla y su mercancía sigue comprometida', async () => {
+  it('el domicilio queda alistado esperando su ruta, sin QR para el cliente y con la mercancía comprometida', async () => {
     const f = await cobrar({ clienteId, modalidad: 'DOMICILIO', direccionId: obraId, lineas: [linea('tornillo', '5')], pagos: [efectivo('59500')] });
     const cierre = await alistar(await ordenDe(f.id));
-    expect(cierre).toMatchObject({ estado: 'ALISTADA', salida: null, esperaDespacho: true });
+    expect(cierre).toMatchObject({ estado: 'ALISTADA', salida: { numero: expect.stringMatching(/^OS-\d{6}$/) }, esperaDespacho: true });
+    // El código del domicilio va en el manifiesto de su ruta, no en un comprobante para el cliente
+    expect((await llamar('GET', bodeguero, `/entregas/salidas/${cierre.salida.id}/comprobante`)).json()).toMatchObject({ tipo: 'DOMICILIO', estado: 'CARGADO', codigo: null, qr: null, ruta: null });
     const c = await custodiaDe(f.id);
     expect(c?.lineas[0]).toMatchObject({ facturada: '5', enProceso: '5', pendiente: '0' });
     const vale = await llamar('POST', cajero, '/entregas/vales', {

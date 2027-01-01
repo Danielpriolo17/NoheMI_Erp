@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { CheckCircle2, IdCard, OctagonX, ScanLine, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, IdCard, OctagonX, ScanLine, ShieldCheck, Truck } from 'lucide-react';
 import { SalidaAutorizada, VistaPorteria, type VistaPorteria as TipoVista } from '@nohemi/contracts';
 import { Alerta, Badge, Boton, Card, Kbd, cn } from '@nohemi/ui';
 import { Migas } from '@/components/comun/Migas';
@@ -17,12 +17,15 @@ interface Liberada {
   readonly numero: string;
   readonly cliente: string;
   readonly en: string;
+  /** Domicilio: avance de la ruta con la que salió. */
+  readonly ruta: string | null;
 }
 
 /**
  * CB-07 (barrera 3) · Portería: el vigilante escanea el QR del comprobante, compara lo que sale
  * con la lista y libera la salida una única vez. Un comprobante ya usado se rechaza y queda en la
- * bitácora. No muestra precios.
+ * bitácora. Un domicilio sale en el vehículo de su ruta con el cargue confirmado (RF-16). No
+ * muestra precios.
  */
 export function PanelPorteria() {
   const [codigo, setCodigo] = useState('');
@@ -64,7 +67,8 @@ export function PanelPorteria() {
     setError(null);
     try {
       const r = await api('/entregas/porteria/salida', { metodo: 'POST', cuerpo: { codigo: normalizarCodigoSalida(codigo) }, esquema: SalidaAutorizada });
-      setLiberadas((l) => [{ numero: r.numero, cliente: vista.salida.cliente.razonSocial, en: r.entregadoEn }, ...l].slice(0, 8));
+      const ruta = r.ruta ? `${r.ruta.numero}: ${r.ruta.validadas} de ${r.ruta.entregas}${r.ruta.enRuta ? ' · ruta en camino' : ''}` : null;
+      setLiberadas((l) => [{ numero: r.numero, cliente: vista.salida.cliente.razonSocial, en: r.entregadoEn, ruta }, ...l].slice(0, 8));
       setVista(null);
       limpiar();
     } catch (e) {
@@ -154,6 +158,12 @@ export function PanelPorteria() {
               {s.porteria && `. Salió el ${formatoFechaHora(s.porteria.en)}; este intento quedó registrado en la bitácora.`}
             </Alerta>
           )}
+          {s.ruta && (
+            <Alerta tono={vista.puedeAutorizar ? 'info' : 'alerta'} icono={<Truck size={15} />} className="mt-3">
+              Domicilio de la ruta <span className="font-mono">{s.ruta.numero}</span>: debe salir en el vehículo <strong className="font-mono">{s.ruta.placa}</strong> con{' '}
+              {s.ruta.conductor}. Entregas validadas: {s.ruta.validadas} de {s.ruta.entregas}.
+            </Alerta>
+          )}
           {s.vale && (
             <Alerta tono="alerta" icono={<IdCard size={15} />} className="mt-3">
               Retiro con vale <span className="font-mono">{s.vale.numero}</span>: solo puede llevarlo <strong>{s.vale.persona}</strong>, documento{' '}
@@ -195,7 +205,10 @@ export function PanelPorteria() {
               <li key={l.numero} className="flex items-center gap-3 py-1.5">
                 <CheckCircle2 size={14} className="text-nh-success" aria-hidden />
                 <span className="font-mono font-semibold text-nh-strong">{l.numero}</span>
-                <span className="min-w-0 flex-1 truncate text-nh-text">{l.cliente}</span>
+                              <span className="min-w-0 flex-1 truncate text-nh-text">
+                  {l.cliente}
+                  {l.ruta && <span className="ml-2 font-mono text-[11px] text-nh-muted">{l.ruta}</span>}
+                </span>
                 <span className="font-mono text-nh-muted">{formatoFechaHora(l.en)}</span>
               </li>
             ))}

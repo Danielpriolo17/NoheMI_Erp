@@ -46,7 +46,15 @@ export function TirillaSalida({ id }: { id: string }) {
         </a>
         <span className="font-semibold text-nh-strong">Comprobante de salida</span>
         <span className="font-mono text-nh-muted">{s.numero}</span>
-        {!s.qr && <span className="text-nh-warning">{s.porteria ? 'Ya salió por portería: el código no se vuelve a imprimir' : `Estado: ${ESTADOS_SALIDA[s.estado].etiqueta}`}</span>}
+        {!s.qr && (
+          <span className="text-nh-warning">
+            {s.porteria
+              ? 'Ya salió por portería: el código no se vuelve a imprimir'
+              : s.tipo === 'DOMICILIO'
+                ? 'Domicilio: el código de salida va en el manifiesto de su ruta'
+                : `Estado: ${ESTADOS_SALIDA[s.estado].etiqueta}`}
+          </span>
+        )}
         <button
           type="button"
           onClick={() => window.print()}
