@@ -9,7 +9,7 @@ import { ProtegerModulo } from '@/components/sesion/ProtegerModulo';
 import { useSesion } from '@/lib/sesion/SesionProvider';
 
 const PENDIENTES = [
-  { titulo: 'Despachos y rutas', descripcion: 'Planilla de domicilios por zona, manifiesto de carga y prueba de entrega (RF-16).', icono: Truck, hito: 'Hito 3.5' },
+  { titulo: 'Prueba de entrega y fletes', descripcion: 'Firma y foto de entrega desde el celular del conductor, cierre de ruta y liquidación de fletes (RF-16).', icono: Truck, hito: 'Hito 3.5-B' },
   { titulo: 'Devoluciones y notas crédito', descripcion: 'Inspección física, reingreso a Kardex y nota crédito (RF-17).', icono: Undo2, hito: 'Hito 3.6' },
 ] as const;
 
@@ -75,6 +75,16 @@ export default function PaginaVentas() {
                 icono={<Boxes size={20} strokeWidth={1.75} />}
                 titulo="Alistamiento en bodega"
                 descripcion="Órdenes que generan el cobro y los vales: tomar, alistar y reportar faltantes, que se bloquean y se cuentan (RF-15, CB-02)."
+              />
+            </li>
+          )}
+          {tienePermiso('despachos:crear') && (
+            <li>
+              <Acceso
+                href="/ventas/despachos"
+                icono={<Truck size={20} strokeWidth={1.75} />}
+                titulo="Despachos y rutas"
+                descripcion="Domicilios alistados por zona, planilla con vehículo y conductor según su capacidad, cargue y manifiesto con QR (RF-16)."
               />
             </li>
           )}
