@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@nohemi/db';
 import type {
@@ -10,7 +9,8 @@ import { traducirErrorBaseDatos } from '../../../comun/errores/errores-base-dato
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { RechazoTransaccion, type Transaccion } from '../../inventario/infraestructura/motor-kardex';
 import type { Alcance, EntregasRepositorio, FacturaCustodia, OrdenAlistamientoBruta, SalidaBruta } from '../aplicacion/puertos';
-import { type CierreAlistamiento, diasEntre, hashCodigo, numeroDocumento } from '../dominio/entregas';
+import { type CierreAlistamiento, diasEntre, numeroDocumento } from '../dominio/entregas';
+import { crearOrdenSalida, descargarEntrega } from './orden-salida';
 
 const NIT_CONSUMIDOR_FINAL = '222222222222';
 const identificacion = (numero: string, dv: string | null) => (numero === NIT_CONSUMIDOR_FINAL ? numero : formatoNit(numero, dv));
@@ -58,6 +58,14 @@ const INCLUYE_SALIDA = {
   orden_alistamiento: { select: { numero: true, bodega: { select: { nombre: true } } } },
   vale_retiro: { select: { numero: true, persona_autorizada: { select: { nombre: true, numero_identificacion: true } } } },
   porteria_usuario: { select: { nombre_completo: true } },
+  ruta: {
+    select: {
+      id: true, numero: true, estado: true,
+      vehiculo: { select: { placa: true } },
+      conductor: { select: { nombre_completo: true } },
+      orden_salidas: { select: { porteria_escaneado_en: true } },
+    },
+  },
   orden_salida_lineas: {
     include: { factura_linea: { select: { producto: { select: { sku: true, nombre: true, unidad_base: { select: { codigo: true } } } } } } },
     orderBy: { id: 'asc' },
@@ -83,6 +91,17 @@ const salidaBruta = (s: FilaSalida): SalidaBruta => ({
     cantidadBase: l.cantidad_base.toString(),
   })),
   porteria: s.porteria_escaneado_en ? { en: s.porteria_escaneado_en.toISOString(), por: s.porteria_usuario?.nombre_completo ?? '' } : null,
+  ruta: s.ruta
+    ? {
+        id: s.ruta.id,
+        numero: s.ruta.numero,
+        estado: s.ruta.estado,
+        placa: s.ruta.vehiculo.placa,
+        conductor: s.ruta.conductor.nombre_completo,
+        entregas: s.ruta.orden_salidas.length,
+        validadas: s.ruta.orden_salidas.filter((x) => x.porteria_escaneado_en).length,
+      }
+    : null,
   sucursalId: s.factura.sucursal_id,
   cajeroId: s.factura.cajero_id,
 });
@@ -179,8 +198,10 @@ export class PrismaEntregasRepositorio implements EntregasRepositorio {
 
   async finalizar(c: { ordenId: string; cierre: CierreAlistamiento; observaciones: string | null; ahora: Date; codigo: (salidaId: string, numero: string) => string }) {
     return this.enTransaccion(async (tx) => {
-      const [o] = await tx.$queryRaw<{ numero: string; estado: string; factura_id: string; bodega_id: string; vale_retiro_id: string | null; modalidad: string }[]>`
-        SELECT o."numero", o."estado"::text AS "estado", o."factura_id", o."bodega_id", o."vale_retiro_id", f."modalidad_entrega"::text AS "modalidad"
+      const [o] = await tx.$queryRaw<
+        { numero: string; estado: string; factura_id: string; bodega_id: string; vale_retiro_id: string | null; modalidad: string; direccion_id: string | null }[]
+      >`
+        SELECT o."numero", o."estado"::text AS "estado", o."factura_id", o."bodega_id", o."vale_retiro_id", f."modalidad_entrega"::text AS "modalidad", f."direccion_id"
         FROM "orden_alistamiento" o JOIN "factura" f ON f."id" = o."factura_id"
         WHERE o."id" = ${c.ordenId}::uuid FOR UPDATE OF o`;
       if (!o || o.estado !== 'EN_ALISTAMIENTO') return rechazar('TRANSICION_INVALIDA', 'La orden ya no está en alistamiento');
@@ -197,30 +218,29 @@ export class PrismaEntregasRepositorio implements EntregasRepositorio {
           UPDATE "inventario_saldo" SET "bloqueado_venta" = true, "motivo_bloqueo" = ${`Faltante de ${f.faltante} al alistar ${o.numero}`}, "actualizado_en" = now()
           WHERE "producto_id" = ${f.productoId}::uuid AND "bodega_id" = ${o.bodega_id}::uuid`;
       }
-      // El domicilio sale con la planilla de despacho (hito 3.5); el retiro, por portería
-      const esperaDespacho = o.modalidad === 'DOMICILIO' && !o.vale_retiro_id;
-      if (esperaDespacho || !c.cierre.hayQueEntregar) return { salida: null, esperaDespacho };
-      const lineas = await tx.ordenAlistamientoLinea.findMany({ where: { orden_id: c.ordenId }, select: { id: true, factura_linea_id: true } });
-      const porLinea = new Map(lineas.map((l) => [l.id, l.factura_linea_id]));
-      const [{ n }] = await tx.$queryRaw<[{ n: bigint }]>`SELECT nextval('orden_salida_seq') AS n`;
-      const id = randomUUID();
-      const numero = numeroDocumento('OS', n);
-      await tx.ordenSalida.create({
-        data: {
-          id,
-          numero,
-          tipo: o.vale_retiro_id ? 'RETIRO_PARCIAL' : 'RETIRO_INMEDIATO',
-          factura_id: o.factura_id,
-          vale_retiro_id: o.vale_retiro_id,
-          orden_alistamiento_id: c.ordenId,
-          estado: 'CARGADO',
-          qr_token_hash: hashCodigo(c.codigo(id, numero)),
-          orden_salida_lineas: {
-            create: c.cierre.lineas.filter((l) => dec(l.alistada).gt(0)).map((l) => ({ factura_linea_id: porLinea.get(l.id) as string, cantidad_base: l.alistada })),
-          },
+
+    if (!c.cierre.hayQueEntregar) return { salida: null, esperaDespacho: false };
+      // El retiro sale por portería; el domicilio queda listo para que logística lo cargue en una ruta
+      const domicilio = o.modalidad === 'DOMICILIO' && !o.vale_retiro_id;
+      const lineas = await tx.ordenAlistamientoLinea.findMany({ where: { orden_id: c.ordenId }, select: { id: true, factura_linea_id: true, producto_id: true } });
+      const porLinea = new Map(lineas.map((l) => [l.id, l]));
+      const salida = await crearOrdenSalida(
+        tx,
+        {
+          tipo: domicilio ? 'DOMICILIO' : o.vale_retiro_id ? 'RETIRO_PARCIAL' : 'RETIRO_INMEDIATO',
+          facturaId: o.factura_id,
+          ordenAlistamientoId: c.ordenId,
+          valeRetiroId: o.vale_retiro_id,
+          direccionId: domicilio ? o.direccion_id : null,
+          lineas: c.cierre.lineas.map((l) => ({
+            facturaLineaId: porLinea.get(l.id)?.factura_linea_id as string,
+            productoId: porLinea.get(l.id)?.producto_id as string,
+            cantidad: l.alistada,
+          })),
         },
-      });
-      return { salida: { id, numero }, esperaDespacho: false };
+        c.codigo,
+      );
+      return { salida, esperaDespacho: domicilio };
     });
   }
 
@@ -238,43 +258,34 @@ export class PrismaEntregasRepositorio implements EntregasRepositorio {
 
   async autorizarSalida(id: string, usuarioId: string, ahora: Date): Promise<Result<SalidaAutorizada, DomainError>> {
     return this.enTransaccion(async (tx) => {
-      const [s] = await tx.$queryRaw<{ numero: string; estado: string; vale_retiro_id: string | null; escaneada: boolean }[]>`
-        SELECT "numero", "estado"::text AS "estado", "vale_retiro_id", "porteria_escaneado_en" IS NOT NULL AS "escaneada"
+      const [s] = await tx.$queryRaw<{ numero: string; tipo: string; vale_retiro_id: string | null; ruta_id: string | null; escaneada: boolean }[]>`
+        SELECT "numero", "tipo"::text AS "tipo", "vale_retiro_id", "ruta_id", "porteria_escaneado_en" IS NOT NULL AS "escaneada"
         FROM "orden_salida" WHERE "id" = ${id}::uuid FOR UPDATE`;
       if (!s) return rechazar('NO_ENCONTRADO', 'La orden de salida no existe');
       if (s.escaneada) return rechazar('QR_UTILIZADO', `La orden ${s.numero} ya salió por portería: no se puede usar dos veces`);
+
+      if (s.tipo === 'DOMICILIO') {
+        // RF-16: el domicilio sale en el vehículo de su ruta; sigue en custodia hasta la prueba de entrega
+        const [r] = await tx.$queryRaw<{ numero: string; estado: string }[]>`
+          SELECT "numero", "estado"::text AS "estado" FROM "ruta" WHERE "id" = ${s.ruta_id}::uuid FOR UPDATE`;
+        if (!r || r.estado !== 'EN_CARGUE') return rechazar('TRANSICION_INVALIDA', `El domicilio ${s.numero} sale solo con su ruta en cargue`);
+        await tx.$executeRaw`
+          UPDATE "orden_salida" SET "porteria_escaneado_en" = ${ahora}, "porteria_usuario_id" = ${usuarioId}::uuid, "estado" = 'EN_RUTA', "actualizado_en" = now()
+          WHERE "id" = ${id}::uuid`;
+        const [{ entregas, validadas }] = await tx.$queryRaw<[{ entregas: number; validadas: number }]>`
+          SELECT count(*)::int AS "entregas", count("porteria_escaneado_en")::int AS "validadas" FROM "orden_salida" WHERE "ruta_id" = ${s.ruta_id}::uuid`;
+        // Con la última entrega validada, la ruta queda en camino
+        const enRuta = entregas === validadas;
+        if (enRuta) await tx.$executeRaw`UPDATE "ruta" SET "estado" = 'EN_RUTA', "salio_en" = ${ahora} WHERE "id" = ${s.ruta_id}::uuid`;
+        return { numero: s.numero, entregadoEn: ahora.toISOString(), ruta: { numero: r.numero, entregas, validadas, enRuta } };
+      }
+
       // La validación de portería y la entrega quedan en el mismo cambio (el disparador exige CARGADO)
       await tx.$executeRaw`
         UPDATE "orden_salida" SET "porteria_escaneado_en" = ${ahora}, "porteria_usuario_id" = ${usuarioId}::uuid, "estado" = 'ENTREGADO', "actualizado_en" = now()
         WHERE "id" = ${id}::uuid`;
-      const lineas = await tx.ordenSalidaLinea.findMany({
-        where: { orden_salida_id: id },
-        select: { id: true, factura_linea_id: true, cantidad_base: true, factura_linea: { select: { producto_id: true, bodega_id: true, kit_linea_padre_id: true } } },
-      });
-      const padres = new Set<string>();
-      for (const l of lineas) {
-        const q = l.cantidad_base.toString();
-        await tx.ordenSalidaLinea.update({ where: { id: l.id }, data: { cantidad_entregada_base: q } });
-        // Sale del físico y de la custodia: nunca más de lo que hay en custodia (RF-15)
-        const n = await tx.$executeRaw`
-          UPDATE "inventario_saldo" SET "custodia" = "custodia" - ${q}::numeric, "fisico" = "fisico" - ${q}::numeric, "actualizado_en" = now()
-          WHERE "producto_id" = ${l.factura_linea.producto_id}::uuid AND "bodega_id" = ${l.factura_linea.bodega_id}::uuid AND "custodia" >= ${q}::numeric`;
-        if (n !== 1) rechazar('CUSTODIA_EXCEDIDA', 'El saldo en custodia de la bodega no alcanza: revise la conciliación');
-        await tx.$executeRaw`UPDATE "custodia_saldo" SET "cantidad_entregada" = "cantidad_entregada" + ${q}::numeric, "actualizado_en" = now() WHERE "factura_linea_id" = ${l.factura_linea_id}::uuid`;
-        await tx.$executeRaw`UPDATE "factura_linea" SET "cantidad_entregada_base" = "cantidad_entregada_base" + ${q}::numeric WHERE "id" = ${l.factura_linea_id}::uuid`;
-        const custodia = await tx.custodiaSaldo.findUniqueOrThrow({ where: { factura_linea_id: l.factura_linea_id }, select: { id: true } });
-        await tx.movimientoCustodia.create({ data: { custodia_saldo_id: custodia.id, tipo: 'RETIRO', cantidad: q, vale_retiro_id: s.vale_retiro_id, usuario_id: usuarioId } });
-        if (l.factura_linea.kit_linea_padre_id) padres.add(l.factura_linea.kit_linea_padre_id);
-      }
-      // Un kit se da por entregado en la proporción de su componente menos entregado
-      for (const p of padres) {
-        await tx.$executeRaw`
-          UPDATE "factura_linea" k SET "cantidad_entregada_base" = (
-            SELECT LEAST(k."cantidad_base", floor(min(c."cantidad_entregada_base" * k."cantidad_base" / c."cantidad_base") * 10000) / 10000)
-            FROM "factura_linea" c WHERE c."kit_linea_padre_id" = k."id")
-          WHERE k."id" = ${p}::uuid`;
-      }
-      return { numero: s.numero, entregadoEn: ahora.toISOString() };
+      await descargarEntrega(tx, { salidaId: id, usuarioId, valeRetiroId: s.vale_retiro_id });
+      return { numero: s.numero, entregadoEn: ahora.toISOString(), ruta: null };
     });
   }
 

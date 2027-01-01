@@ -1,11 +1,11 @@
 /**
  * RF-15 / CB-02 / CB-07 · Reglas de entrega: cierre del alistamiento con faltantes, código de salida
  * de un solo uso, cuándo portería puede liberar, vales de retiro que nunca exceden lo pendiente y
- * antigüedad del material en custodia. Funciones puras.
+ * antigüedad del material en custodia; peso y volumen de una entrega (RF-16). Funciones puras.
  */
 import { createHash, createHmac } from 'node:crypto';
 import type { EstadoOrdenSalida } from '@nohemi/contracts';
-import { CERO, type DomainError, type Result, cantidad, dec, domainError, err, ok } from '@nohemi/domain-core';
+import { CERO, Decimal, type DomainError, type Result, cantidad, dec, domainError, err, ok } from '@nohemi/domain-core';
 
 export interface LineaPorAlistar {
   readonly id: string;
@@ -45,7 +45,7 @@ export function cerrarAlistamiento(lineas: readonly LineaPorAlistar[], informe: 
   return ok({ estado: faltantes.length ? 'CON_FALTANTE' : 'ALISTADA', lineas: cierre, faltantes, hayQueEntregar: total.gt(0) });
 }
 
-export const numeroDocumento = (prefijo: 'VR' | 'OS', n: bigint | number): string => `${prefijo}-${String(n).padStart(6, '0')}`;
+export const numeroDocumento = (prefijo: 'VR' | 'OS' | 'RT', n: bigint | number): string => `${prefijo}-${String(n).padStart(6, '0')}`;
 
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 function base32(buf: Buffer): string {
@@ -74,13 +74,52 @@ export function codigoSalida(clave: Buffer, salidaId: string, numero: string): s
 
 export const hashCodigo = (codigo: string): string => createHash('sha256').update(codigo.trim().toUpperCase()).digest('hex');
 
-/** ¿Puede portería liberar esta salida ahora? null si sí; si no, el motivo para el vigilante. */
-export function motivoPorteria(s: { tipo: string; estado: EstadoOrdenSalida; porteria: { en: string; por: string } | null }): string | null {
+/**
+ * ¿Puede portería liberar esta salida ahora? null si sí; si no, el motivo para el vigilante. Un
+ * domicilio solo sale en el vehículo de su ruta, cuando logística confirmó el cargue (RF-16).
+ */
+export function motivoPorteria(s: {
+  tipo: string;
+  estado: EstadoOrdenSalida;
+  porteria: { en: string; por: string } | null;
+  ruta?: { numero: string; estado: string } | null;
+}): string | null {
   if (s.porteria) return `Esta orden ya salió por portería (${s.porteria.por}): no se puede usar dos veces`;
-  if (s.tipo === 'DOMICILIO') return 'Es un despacho a domicilio: sale con la planilla de ruta';
   if (s.estado === 'ANULADO') return 'La orden de salida está anulada';
   if (s.estado !== 'CARGADO') return 'La mercancía aún no está lista en la zona de entrega';
+  if (s.tipo === 'DOMICILIO') {
+    if (!s.ruta) return 'Es un domicilio sin ruta: logística debe asignarlo a una planilla';
+    if (s.ruta.estado !== 'EN_CARGUE') return `La ruta ${s.ruta.numero} no tiene el cargue confirmado`;
+  }
   return null;
+}
+
+export interface MedidaLinea {
+  readonly cantidad: string;
+  readonly pesoKgBase: string;
+  readonly volumenM3Base: string;
+}
+
+/**
+ * RF-16 · Peso (kg, 2 decimales) y volumen (m³, 3 decimales) de una entrega desde el maestro de
+ * productos, redondeados hacia arriba para no subestimar la carga. `sinMedidas` avisa que algún
+ * producto no tiene peso o volumen registrado.
+ */
+export function medidasEntrega(lineas: readonly MedidaLinea[]): { pesoKg: string; volumenM3: string; sinMedidas: boolean } {
+  let peso = CERO;
+  let volumen = CERO;
+  let sinMedidas = false;
+  for (const l of lineas) {
+    const q = dec(l.cantidad);
+    if (dec(l.pesoKgBase).lte(0) || dec(l.volumenM3Base).lte(0)) sinMedidas = true;
+    peso = peso.plus(q.times(dec(l.pesoKgBase)));
+    volumen = volumen.plus(q.times(dec(l.volumenM3Base)));
+  }
+  return {
+    pesoKg: peso.toDecimalPlaces(2, Decimal.ROUND_UP).toFixed(2),
+    volumenM3: volumen.toDecimalPlaces(3, Decimal.ROUND_UP).toFixed(3),
+    sinMedidas,
+  };
 }
 
 export interface PendienteVale {

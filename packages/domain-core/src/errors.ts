@@ -8,6 +8,7 @@ export type CodigoError =
   | 'SKU_BLOQUEADO'
   | 'INVARIANTE_INVENTARIO'
   | 'CUSTODIA_EXCEDIDA'
+  | 'CAPACIDAD_EXCEDIDA'
   | 'UM_NO_HABILITADA'
   | 'DECIMALES_NO_PERMITIDOS'
   | 'MERMA_EXCEDIDA'
@@ -70,6 +71,7 @@ export const SQLSTATE_DOMINIO: Readonly<Record<string, CodigoError>> = {
   NH070: 'AUDITORIA_INMUTABLE',
   NH080: 'TRANSICION_INVALIDA',
   NH090: 'CUSTODIA_EXCEDIDA',
+  NH091: 'CAPACIDAD_EXCEDIDA',
 };
 
 /** Restricciones CHECK cuyo nombre se traduce a un código de dominio específico. */

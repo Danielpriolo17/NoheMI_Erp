@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { CodigoSalida } from '@nohemi/contracts';
-import { cerrarAlistamiento, codigoSalida, diasEntre, hashCodigo, motivoPorteria, numeroDocumento, parametroDias, validarVale } from './entregas';
+import { cerrarAlistamiento, codigoSalida, diasEntre, hashCodigo, medidasEntrega, motivoPorteria, numeroDocumento, parametroDias, validarVale } from './entregas';
 
 const lineas = [
   { id: 'l1', sku: 'CEM', productoId: 'p1', cantidadBase: '10' },
@@ -35,7 +35,10 @@ describe('Entregas (RF-15, CB-02, CB-07)', () => {
   it('portería libera una sola vez, solo retiros listos', () => {
     expect(motivoPorteria({ tipo: 'RETIRO_INMEDIATO', estado: 'CARGADO', porteria: null })).toBeNull();
     expect(motivoPorteria({ tipo: 'RETIRO_PARCIAL', estado: 'CARGADO', porteria: { en: 'x', por: 'Vigilante' } })).toMatch(/dos veces/);
-    expect(motivoPorteria({ tipo: 'DOMICILIO', estado: 'CARGADO', porteria: null })).toMatch(/planilla/);
+    expect(motivoPorteria({ tipo: 'DOMICILIO', estado: 'CARGADO', porteria: null })).toMatch(/sin ruta/);
+    expect(motivoPorteria({ tipo: 'DOMICILIO', estado: 'CARGADO', porteria: null, ruta: { numero: 'RT-000001', estado: 'PLANEADA' } })).toMatch(/RT-000001 no tiene el cargue/);
+    expect(motivoPorteria({ tipo: 'DOMICILIO', estado: 'CARGADO', porteria: null, ruta: { numero: 'RT-000001', estado: 'EN_CARGUE' } })).toBeNull();
+    expect(motivoPorteria({ tipo: 'DOMICILIO', estado: 'ANULADO', porteria: null, ruta: null })).toMatch(/anulada/);
     expect(motivoPorteria({ tipo: 'RETIRO_INMEDIATO', estado: 'EN_ALISTAMIENTO', porteria: null })).toMatch(/lista/);
   });
 
@@ -57,4 +60,15 @@ describe('Entregas (RF-15, CB-02, CB-07)', () => {
     expect(parametroDias('x', 60)).toBe(60);
     expect(parametroDias(0, 60)).toBe(60);
   });
+
+  it('RF-16: peso y volumen de la entrega, hacia arriba y avisando lo que no tiene medidas', () => {
+    expect(medidasEntrega([
+      { cantidad: '10', pesoKgBase: '50', volumenM3Base: '0.036' },
+      { cantidad: '3', pesoKgBase: '0.3333', volumenM3Base: '0.00011' },
+    ])).toEqual({ pesoKg: '501.00', volumenM3: '0.361', sinMedidas: false });
+    expect(medidasEntrega([{ cantidad: '2', pesoKgBase: '1.001', volumenM3Base: '0' }])).toEqual({ pesoKg: '2.01', volumenM3: '0.000', sinMedidas: true });
+    expect(medidasEntrega([])).toEqual({ pesoKg: '0.00', volumenM3: '0.000', sinMedidas: false });
+    expect(numeroDocumento('RT', 42)).toBe('RT-000042');
+  });
+
 });

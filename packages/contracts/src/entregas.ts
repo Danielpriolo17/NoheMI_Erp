@@ -84,12 +84,12 @@ export type FinalizacionAlistamientoValidada = z.output<typeof FinalizacionAlist
 
 export const AlistamientoFinalizado = z.object({
   estado: z.enum(['ALISTADA', 'CON_FALTANTE']),
-  /** Orden de salida con QR para portería (no la hay en domicilios ni si no se alistó nada). */
+  /** Orden de salida (no la hay si no se alistó nada). En un retiro lleva QR para portería. */
   salida: z.object({ id: z.uuid(), numero: z.string() }).nullable(),
   /** CB-02: los SKU con faltante quedan bloqueados para la venta y con conteo urgente. */
   faltantes: z.array(z.object({ sku: z.string(), faltante: z.string() })),
   conteo: z.string().nullable(),
-  /** El domicilio espera la planilla de despacho (hito 3.5). */
+  /** Domicilio: la entrega queda lista para que logística la cargue en una ruta (RF-16). */
   esperaDespacho: z.boolean(),
 });
 export type AlistamientoFinalizado = z.infer<typeof AlistamientoFinalizado>;
@@ -111,6 +111,10 @@ export const OrdenSalidaVista = z.object({
   vale: z.object({ numero: z.string(), persona: z.string(), identificacion: z.string() }).nullable(),
   lineas: z.array(z.object({ sku: z.string(), nombre: z.string(), unidad: z.string(), cantidadBase: z.string() })),
   porteria: z.object({ en: z.iso.datetime(), por: z.string() }).nullable(),
+  /** Domicilio: la planilla con la que sale, para que portería verifique el vehículo (RF-16). */
+  ruta: z
+    .object({ id: z.uuid(), numero: z.string(), estado: z.string(), placa: z.string(), conductor: z.string(), entregas: z.number().int(), validadas: z.number().int() })
+    .nullable(),
 });
 export type OrdenSalidaVista = z.infer<typeof OrdenSalidaVista>;
 
@@ -140,7 +144,12 @@ export const VistaPorteria = z.object({
 });
 export type VistaPorteria = z.infer<typeof VistaPorteria>;
 
-export const SalidaAutorizada = z.object({ numero: z.string(), entregadoEn: z.iso.datetime() });
+export const SalidaAutorizada = z.object({
+  numero: z.string(),
+  entregadoEn: z.iso.datetime(),
+  /** Domicilio: cuántas entregas de la ruta ya pasaron; con todas, la ruta queda en camino. */
+  ruta: z.object({ numero: z.string(), entregas: z.number().int(), validadas: z.number().int(), enRuta: z.boolean() }).nullable(),
+});
 export type SalidaAutorizada = z.infer<typeof SalidaAutorizada>;
 
 // — Custodia y vales —

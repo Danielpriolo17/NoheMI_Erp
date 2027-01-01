@@ -8,6 +8,8 @@
  *   gerente1  · ADMIN                        · segundo gerente: aprueba lo que crea `admin` (SoD)
  *   vendedor1 · VENDEDOR                     · cotiza y crea clientes; solo ve lo suyo
  *   porteria1 · PORTERO                      · valida una única vez el QR de salida; sin precios
+ *   despacho1 · DESPACHADOR                  · planea rutas, confirma el cargue y liquida fletes
+ *   conductor1 · CONDUCTOR                   · ve sus rutas y registra la prueba de entrega
  * Contraseña: PRUEBA_CLAVE en packages/db/.env (por defecto "Prueba#Ferre2026").
  */
 import 'dotenv/config';
@@ -21,6 +23,8 @@ const USUARIOS = [
   { username: 'gerente1', nombre: 'Gerente de prueba', rol: 'ADMIN', esSupervisor: true },
   { username: 'vendedor1', nombre: 'Vendedor de prueba', rol: 'VENDEDOR', esSupervisor: false },
   { username: 'porteria1', nombre: 'Portero de prueba', rol: 'PORTERO', esSupervisor: false },
+  { username: 'despacho1', nombre: 'Despachador de prueba', rol: 'DESPACHADOR', esSupervisor: false },
+  { username: 'conductor1', nombre: 'Conductor de prueba', rol: 'CONDUCTOR', esSupervisor: false },
 ] as const;
 
 async function main(): Promise<void> {

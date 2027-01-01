@@ -361,7 +361,8 @@ export class PrismaClientesRepositorio implements ClientesRepositorio {
     const [listas, vendedores, zonas] = await Promise.all([
       this.prisma.cliente.listaPrecio.findMany({ where: { estado: 'ACTIVO' }, orderBy: [{ es_predeterminada: 'desc' }, { nombre: 'asc' }] }),
       this.prisma.cliente.usuario.findMany({ where: esVendedor, select: { id: true, nombre_completo: true }, orderBy: { nombre_completo: 'asc' } }),
-      this.prisma.cliente.zona.findMany({ include: { sucursal: { select: { nombre: true } } }, orderBy: { nombre: 'asc' } }),
+          // Zonas de reparto activas de sedes en operación (RF-16)
+      this.prisma.cliente.zona.findMany({ where: { estado: 'ACTIVO', sucursal: { estado: 'ACTIVO' } }, include: { sucursal: { select: { nombre: true } } }, orderBy: { nombre: 'asc' } }),
     ]);
     return {
       listas: listas.map((l) => ({ id: l.id, codigo: l.codigo, nombre: l.nombre, segmento: l.segmento, predeterminada: l.es_predeterminada })),

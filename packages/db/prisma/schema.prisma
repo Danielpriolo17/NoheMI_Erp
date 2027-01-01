@@ -657,6 +657,7 @@ model Sucursal {
   orden_compras      OrdenCompra[]
   presupuesto_ventas PresupuestoVenta[]
   preventas          Preventa[]
+  rutas              Ruta[]
   terminals          Terminal[]
   turno_cajas        TurnoCaja[]
   usuario_sucursals  UsuarioSucursal[]
@@ -811,6 +812,8 @@ model Usuario {
   reposicion_caja_menors ReposicionCajaMenor[]
   ruta_conductor         Ruta[]                 @relation("RutaConductor")
   ruta_creador           Ruta[]                 @relation("RutaCreador")
+  ruta_cargue            Ruta[]                 @relation("RutaCargue")
+  ruta_anulacion         Ruta[]                 @relation("RutaAnulacion")
   sangria_entrega        Sangria[]              @relation("SangriaEntrega")
   sangria_recibe         Sangria[]              @relation("SangriaRecibe")
   tercero_creador        Tercero[]              @relation("TerceroCreador")
@@ -1704,11 +1707,13 @@ model ActaDiscrepancia {
 model Vehiculo {
   id               String         @id @default(uuid(7)) @db.Uuid
   placa            String         @unique @db.VarChar(10)
+  descripcion      String?        @db.VarChar(80) /// marca, modelo o tipo de carrocería
   tipo             TipoVehiculo
   capacidad_kg     Decimal        @db.Decimal(12, 2)
   capacidad_m3     Decimal        @db.Decimal(12, 3)
   transportador_id String?        @db.Uuid /// tercero si es tercerizado
   estado           EstadoRegistro @default(ACTIVO)
+  creado_en        DateTime       @default(now()) @db.Timestamptz(3)
 
   transportador Tercero? @relation(fields: [transportador_id], references: [id])
 
@@ -2046,11 +2051,12 @@ model Cliente {
 }
 
 model Zona {
-  id                String  @id @default(uuid(7)) @db.Uuid
-  codigo            String  @unique @db.VarChar(20)
-  nombre            String  @db.VarChar(80)
-  sucursal_id       String  @db.Uuid
-  tarifa_flete_base Decimal @default(0) @db.Decimal(18, 2)
+  id                String         @id @default(uuid(7)) @db.Uuid
+  codigo            String         @unique @db.VarChar(20)
+  nombre            String         @db.VarChar(80)
+  sucursal_id       String         @db.Uuid
+  tarifa_flete_base Decimal        @default(0) @db.Decimal(18, 2) /// costo del viaje a la zona (RF-16)
+  estado            EstadoRegistro @default(ACTIVO)
 
   sucursal Sucursal @relation(fields: [sucursal_id], references: [id])
 
@@ -2058,6 +2064,7 @@ model Zona {
   cliente_direccions ClienteDireccion[]
   rutas              Ruta[]
 
+  @@index([sucursal_id], map: "zona_sucursal_idx")
   @@map("zona")
   @@schema("public")
 }
@@ -2534,26 +2541,40 @@ model ValeRetiro {
 model Ruta {
   id               String     @id @default(uuid(7)) @db.Uuid
   numero           String     @unique @db.VarChar(30)
+  sucursal_id      String     @db.Uuid
   fecha            DateTime   @db.Date
   zona_id          String?    @db.Uuid
   vehiculo_id      String     @db.Uuid
   conductor_id     String     @db.Uuid
   estado           EstadoRuta @default(PLANEADA)
-  peso_total_kg    Decimal    @default(0) @db.Decimal(12, 2)
+  peso_total_kg    Decimal    @default(0) @db.Decimal(12, 2) /// suma de sus entregas (disparador)
   volumen_total_m3 Decimal    @default(0) @db.Decimal(12, 3)
+  observaciones    String?    @db.VarChar(250)
   creada_por_id    String     @db.Uuid
+  cargue_en        DateTime?  @db.Timestamptz(3)
+  cargue_por_id    String?    @db.Uuid
+  salio_en         DateTime?  @db.Timestamptz(3) /// portería validó la última entrega
+  finalizada_en    DateTime?  @db.Timestamptz(3)
+  anulada_en       DateTime?  @db.Timestamptz(3)
+  anulada_por_id   String?    @db.Uuid
+  anulada_motivo   String?    @db.VarChar(250)
   creado_en        DateTime   @default(now()) @db.Timestamptz(3)
+  actualizado_en   DateTime   @default(now()) @db.Timestamptz(3)
 
-  zona       Zona?    @relation(fields: [zona_id], references: [id])
-  vehiculo   Vehiculo @relation(fields: [vehiculo_id], references: [id])
-  conductor  Usuario  @relation("RutaConductor", fields: [conductor_id], references: [id])
-  creada_por Usuario  @relation("RutaCreador", fields: [creada_por_id], references: [id])
+  sucursal    Sucursal @relation(fields: [sucursal_id], references: [id])
+  zona        Zona?    @relation(fields: [zona_id], references: [id])
+  vehiculo    Vehiculo @relation(fields: [vehiculo_id], references: [id])
+  conductor   Usuario  @relation("RutaConductor", fields: [conductor_id], references: [id])
+  creada_por  Usuario  @relation("RutaCreador", fields: [creada_por_id], references: [id])
+  cargue_por  Usuario? @relation("RutaCargue", fields: [cargue_por_id], references: [id])
+  anulada_por Usuario? @relation("RutaAnulacion", fields: [anulada_por_id], references: [id])
 
   // — relaciones inversas —
   liquidacion_flete LiquidacionFlete?
   orden_salidas     OrdenSalida[]
 
   @@index([fecha, estado])
+  @@index([sucursal_id, estado], map: "ruta_sucursal_estado_idx")
   @@map("ruta")
   @@schema("public")
 }
